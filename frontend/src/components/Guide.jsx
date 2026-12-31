@@ -118,7 +118,7 @@ function Evidence({ r }) {
       <h2>{title}</h2>
       {r.evidence?.key !== r.key && (
         <div className="subtle">
-          Suggested topic from Groq. Verify the match before relying on the
+          Suggested topic from LiteLLM. Verify the match before relying on the
           source.
         </div>
       )}
@@ -180,7 +180,7 @@ function Evidence({ r }) {
     </>
   );
 }
-export default function Guide({ cloud }) {
+export default function Guide({ cloud, local }) {
   const [page, setPage] = useState(0),
     [records, save] = useState([]),
     [id, select] = useState(null),
@@ -229,17 +229,17 @@ export default function Guide({ cloud }) {
     let key = evidence.key;
     const ticket = ++seq.current;
     warn("");
-    if (key === "other" && cloud && code.trim()) {
+    if (key === "other" && (local || (cloud && code.trim()))) {
       wait(true);
       try {
-        const res = await fetch("/api/topic", {
+        const res = await fetch(local ? "/api/topic" : "/api/infer", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            Authorization: "Bearer " + code.trim(),
+            ...(local ? {} : { Authorization: "Bearer " + code.trim() }),
           },
           body: JSON.stringify({ question: q }),
-          signal: AbortSignal.timeout(14000),
+          signal: AbortSignal.timeout(local ? 105000 : 58000),
         });
         const data = await res.json();
         if (ticket !== seq.current) return;
@@ -258,7 +258,7 @@ export default function Guide({ cloud }) {
           key = data.topic;
       } catch {
         if (ticket !== seq.current) return;
-        warn("Cloud lookup unavailable. Showing local guidance only.");
+        warn("Model unavailable. Showing built-in guidance only.");
       }
       wait(false);
     }
@@ -546,11 +546,17 @@ export default function Guide({ cloud }) {
                     summaries, not decisions about your case. Notes and matters
                     stay in this tab until refresh or 30 minutes of inactivity.
                   </p>
+                  {local && (
+                    <p>
+                      Unmatched questions use Ollama through LiteLLM on this
+                      computer.
+                    </p>
+                  )}
                   {cloud && (
                     <label>
                       Optional private pilot · Enter your access code to send
-                      unmatched questions to Groq for topic selection. Remove
-                      personal details first.{" "}
+                      unmatched questions to Groq via LiteLLM for topic
+                      selection. Remove personal details first.{" "}
                       <a
                         href="https://console.groq.com/docs/your-data"
                         target="_blank"

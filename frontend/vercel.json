@@ -1,1 +1,10 @@
-{ "framework": "nextjs", "regions": ["bom1"] }
+{
+  "framework": "nextjs",
+  "regions": ["bom1"],
+  "functions": {
+    "api/infer.py": {
+      "maxDuration": 60,
+      "excludeFiles": "{node_modules/**,.next/**,tests/**,scripts/**,src/**,.venv/**}"
+    }
+  }
+}
