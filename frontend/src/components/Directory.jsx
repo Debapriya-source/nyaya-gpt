@@ -35,7 +35,7 @@ export default function Directory() {
     </label>
     <p style={{marginTop:10}} role="status">
       {data?.loading ? "Checking DBT Bharat…" : data?.checked ?
-        "DBT Bharat directory fetched "+new Date(data.checked).toLocaleDateString("en-IN") :
+        data.snapshot ? "DBT Bharat unavailable. Showing a saved copy of the directory from "+new Date(data.checked).toLocaleDateString("en-IN") : "DBT Bharat directory fetched "+new Date(data.checked).toLocaleDateString("en-IN") :
         data?.failed ? "DBT Bharat unavailable. Showing saved links only. " : "Focus the search field to load the central directory. "}
       {data?.failed && <button type="button" className="link" onClick={load}>Retry</button>}
     </p>

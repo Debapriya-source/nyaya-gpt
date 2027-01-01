@@ -1,4 +1,5 @@
 import { parseDirectory, source } from "../../../lib/directory.mjs";
+import snapshot from "../../../lib/schemes_snapshot.json" with { type: "json" };
 import { unstable_cache } from "next/cache";
 
 const directory = unstable_cache(async () => {
@@ -12,6 +13,10 @@ export async function GET() {
   try {
     return Response.json(await directory(), {headers:{"Cache-Control":"public, s-maxage=900"}});
   } catch {
-    return Response.json({rows:[]}, {status:503, headers:{"Cache-Control":"public, s-maxage=300"}});
+    // Live source unreachable (for example its TLS chain fails verification) or changed layout.
+    return Response.json(
+      { rows: snapshot.rows, checked: snapshot.captured, snapshot: true },
+      { headers: { "Cache-Control": "public, s-maxage=300" } },
+    );
   }
 }

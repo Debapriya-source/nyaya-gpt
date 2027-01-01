@@ -6,6 +6,13 @@ export function parseDirectory(html) {
     .replace(/<[^>]*>/g, " ").replace(/&(?:nbsp|#160);/gi," ")
     .replace(/&amp;/gi,"&").replace(/&#0?39;/g,"'");
   const lines = text.split("\n").map(line => line.replace(/\s+/g," ").trim()).filter(Boolean);
+  // The live page splits "[ N Schemes from M Ministries ]" and "Ministry : N Schemes" across lines.
+  for (let i = 0; i < lines.length; i++) {
+    if (/Schemes\s+from$/i.test(lines[i]) && /^\d+\s+Ministries\b/i.test(lines[i+1] || ""))
+      lines.splice(i, 2, lines[i] + " " + lines[i+1]);
+    else if (/:$/.test(lines[i]) && /^\d+$/.test(lines[i+1] || "") && /^Schemes?$/i.test(lines[i+2] || ""))
+      lines.splice(i, 3, lines[i] + " " + lines[i+1] + " " + lines[i+2]);
+  }
   const total = Number(text.match(/(\d+)\s+Schemes\s+from\s+\d+\s+Ministries/i)?.[1]);
   if (!(total >= 100 && total <= 3000)) throw Error("Unknown directory");
   const rows = [];
