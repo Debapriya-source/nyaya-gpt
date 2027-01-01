@@ -357,16 +357,6 @@ function Turn({ r }) {
         <Evidence r={r} />
       )}
       </BotBubble>
-      {r.key === "hello" ? (
-        <p>
-          Hi! How can I help? Ask about Indian law or explore government
-          schemes.
-        </p>
-      ) : r.key === "schemes" ? (
-        <p>Open Schemes to search programmes and check eligibility.</p>
-      ) : (
-        <Evidence r={r} />
-      )}
     </article>
   );
 }
@@ -431,9 +421,13 @@ export default function Guide({
   const thread = records.find((r) => r.id === chat && !r.closed);
   const active = records.filter((r) => !r.closed);
   const tail = useRef(null);
+  const logBox = useRef(null);
+  const stick = useRef(true);
   useEffect(() => {
-    if (page === 0 && (thread || pending))
-      tail.current?.scrollIntoView({ block: "end" });
+    if (page !== 0 || !(thread || pending) || !stick.current) return;
+    const box = logBox.current;
+    if (box) box.scrollTop = box.scrollHeight;
+    else tail.current?.scrollIntoView?.({ block: "end" });
   }, [thread, page, pending]);
   function store(record) {
     const changed = { ...record };
@@ -472,6 +466,7 @@ export default function Guide({
   async function ask(value) {
     const q = value.trim();
     if (!q || busy) return;
+    stick.current = true;
     if (greeting(q)) {
       warn("");
       append({ key: "hello", question: q });
@@ -482,11 +477,10 @@ export default function Guide({
     const ticket = ++seq.current;
     warn("");
     let generated = null;
-    if (
-      answers &&
-      code.trim() &&
-      !["danger", "fraud", "schemes"].includes(key)
-    ) {
+    // When answers are enabled, the server's multi-act retrieval decides.
+    // The access code is optional here: guests never type one. Danger and
+    // fraud keep their local safety templates and are not sent.
+    if (answers && !["danger", "fraud"].includes(key)) {
       wait(true);
       const live = { question: q, answer: "", reasoning: "", citations: [], started: Date.now() };
       setPending(live);
@@ -499,7 +493,7 @@ export default function Guide({
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            Authorization: "Bearer " + code.trim(),
+            ...(code.trim() ? { Authorization: "Bearer " + code.trim() } : {}),
           },
           body: JSON.stringify({ question: q, history }),
           signal: AbortSignal.timeout(28000),
@@ -529,7 +523,7 @@ export default function Guide({
             const { done, value } = await reader.read();
             if (done) break;
             buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split("\\n");
+            const lines = buffer.split("\n");
             buffer = lines.pop();
             for (const l of lines) if (l.trim()) handle(JSON.parse(l));
             if (ticket !== seq.current) return;
@@ -775,6 +769,15 @@ export default function Guide({
                     New chat
                   </button>
                 </div>
+                <div
+                  className="chatScroll"
+                  ref={logBox}
+                  onScroll={(e) => {
+                    const el = e.currentTarget;
+                    stick.current =
+                      el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+                  }}
+                >
                 <div role="log" aria-label="Conversation">
                   {(thread?.turns || []).map((r, i) => (
                     <Turn key={i} r={r} />
@@ -817,6 +820,7 @@ export default function Guide({
                   )}
                 {notice && <p role="status">{notice}</p>}
                 <div ref={tail} />
+                </div>
               </>
             ) : (
               <>

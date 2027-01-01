@@ -419,8 +419,13 @@ nav small {
 }
 .c header {
   padding: 22px 5%;
-  color: var(--muted);
+  color: var(--ink);
   font-size: 13px;
+}
+.c header button,
+.c header a {
+  color: var(--ink);
+  font-weight: 600;
 }
 .c .center {
   padding: 32px 0 70px;
@@ -769,7 +774,9 @@ button:disabled {
     font-size: 16px;
   }
 }
-.c .chatting {margin:0 auto;padding:0 0 24px;overflow-wrap:anywhere}
+.c .view:has(.chatting) {height:100dvh;min-height:0;overflow:hidden}
+.c .chatting {margin:0 auto;padding:0;overflow-wrap:anywhere;display:flex;flex-direction:column;flex:1;min-height:0;width:88%;max-width:690px}
+.chatScroll {flex:1;min-height:0;overflow-y:auto;padding:4px 2px 16px;overscroll-behavior:contain}
 .chatbar,.turn .by {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .chatbar {padding:12px 0;border-bottom:1px solid #e7e5ee;font-size:14px}
 .chatbar strong {flex:1;min-width:110px}
@@ -780,7 +787,8 @@ button:disabled {
 .c .turn h2 {font-size:22px;letter-spacing:-.6px;margin-top:12px}
 .c .turn p {font-size:16px;line-height:1.6}
 .chatInfo {display:block;text-align:center;margin:18px 0 8px}
-.c .chatting form {position:sticky;bottom:8px;background:white;margin-top:8px;z-index:1}
+.c .chatting form {position:static;background:white;margin-top:8px;flex:0 0 auto}
+.c .chatting .chatInfo,.c .chatting details.small {flex:0 0 auto}
 .c .chatting textarea {height:56px}
 .login {margin:auto;width:min(92vw,400px);border:0;border-radius:20px;padding:24px;color:inherit}
 .login::backdrop {background:#18172c66}
@@ -814,4 +822,8 @@ button:disabled {
   .c .chatTurn .user {max-width:88%}
   .bot {max-width:92%;padding:9px 11px}
   .avatar {flex-basis:24px;width:24px;height:24px}
+}
+@media (max-width:720px) {
+  .c main:has(.chatting) {display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+  .c main:has(.chatting) aside {flex:0 0 auto}
 }

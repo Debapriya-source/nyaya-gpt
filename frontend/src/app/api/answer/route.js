@@ -117,7 +117,9 @@ export async function POST(request) {
     NYAYA_ACCESS_CODE.length < 20
   )
     return ndjson([{ type: "fallback" }], 503);
-  if (request.headers.get("authorization") !== "Bearer " + NYAYA_ACCESS_CODE)
+  // Guests do not have the pilot code. A missing header is allowed; a wrong one is not.
+  const authorization = request.headers.get("authorization");
+  if (authorization && authorization !== "Bearer " + NYAYA_ACCESS_CODE)
     return ndjson([{ type: "fallback" }], 403);
   if (!request.headers.get("content-type")?.includes("application/json"))
     return ndjson([{ type: "fallback" }], 400);
