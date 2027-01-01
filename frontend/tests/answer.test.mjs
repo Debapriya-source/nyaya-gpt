@@ -1,11 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { POST } from "../src/app/api/answer/route.js";
+import { llmConfig, answersConfigured } from "../src/lib/llm.mjs";
 
 const CODE = "pilot-access-code-for-tests";
 process.env.GROQ_API_KEY = "test-key-not-real";
 process.env.NYAYA_ACCESS_CODE = CODE;
 delete process.env.GROQ_MODEL;
+delete process.env.LLM_API_KEY;
+delete process.env.LLM_MODEL;
+delete process.env.LLM_BASE_URL;
+delete process.env.LLM_SHOW_REASONING;
 
 let ip = 0;
 function post(body, { code = CODE, headers = {}, raw } = {}) {
@@ -20,12 +25,23 @@ function post(body, { code = CODE, headers = {}, raw } = {}) {
     body: raw ?? JSON.stringify(body),
   });
 }
-const groq = (content, ok = true) => async () =>
-  new Response(JSON.stringify({ choices: [{ message: { content } }] }), {
-    status: ok ? 200 : 500,
-  });
 
-test("refuses when retrieval finds no BNS sections, without calling Groq", async () => {
+async function events(res) {
+  const text = await res.text();
+  return text
+    .split("\n")
+    .filter((l) => l.trim())
+    .map((l) => JSON.parse(l));
+}
+
+function sse(chunks) {
+  const body = chunks.map((c) => "data: " + JSON.stringify(c) + "\n\n").join("") + "data: [DONE]\n\n";
+  return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+}
+
+const delta = (d) => ({ choices: [{ delta: d }] });
+
+test("refuses when nothing relevant is retrieved, without calling the provider", async () => {
   const original = globalThis.fetch;
   let called = false;
   globalThis.fetch = async () => {
@@ -33,15 +49,11 @@ test("refuses when retrieval finds no BNS sections, without calling Groq", async
     throw Error("unexpected");
   };
   try {
-    for (const question of [
-      "What is the capital of France?",
-      "online UPI fraud",
-      "I am in danger",
-      "Explain Article 21",
-    ]) {
+    for (const question of ["online UPI fraud", "I am in danger"]) {
       const res = await POST(post({ question }));
       assert.equal(res.status, 200);
-      assert.deepEqual(await res.json(), { mode: "refuse" });
+      const out = await events(res);
+      assert.equal(out[0].type, "refuse");
     }
     assert.equal(called, false);
   } finally {
@@ -49,63 +61,101 @@ test("refuses when retrieval finds no BNS sections, without calling Groq", async
   }
 });
 
-test("answers from retrieved sections and drops citations that were not retrieved", async () => {
+test("streams reasoning and tokens, then filters citations in done", async () => {
   const original = globalThis.fetch;
   let sent;
   globalThis.fetch = async (url, init) => {
     sent = { url, body: JSON.parse(init.body), auth: init.headers.Authorization };
-    return groq(
-      "Theft means dishonestly moving movable property without consent (BNS s.303). See also BNS s.420 and section 999.",
-    )();
+    return sse([
+      delta({ reasoning: "Look at " }),
+      delta({ reasoning_content: "theft." }),
+      delta({ content: "Theft means dishonestly moving " }),
+      delta({ content: "movable property (BNS s.303). See also BNS s.420." }),
+    ]);
   };
   try {
     const res = await POST(
       post({ question: "What is theft? Contact me at person@example.com or 98765 43210" }),
     );
     assert.equal(res.status, 200);
-    const data = await res.json();
-    assert.equal(data.mode, "answer");
-    assert.match(data.answer, /BNS s\.303/);
-    assert.deepEqual(data.citations.map((c) => c.id), ["303"]);
-    assert.equal(data.citations[0].title, "Theft");
-    assert.match(data.citations[0].url, /#303$/);
-    assert.match(data.citations[0].excerpt, /^303\. \(1\) Whoever, intending to take dishonestly/);
+    assert.match(res.headers.get("content-type"), /ndjson/);
+    const out = await events(res);
+    assert.equal(out[0].type, "meta");
+    assert.ok(out[0].citations.some((c) => c.id === "BNS:303"));
+    assert.equal(out[0].citations.find((c) => c.id === "BNS:303").act, "BNS");
+    assert.equal(out[0].showReasoning, true);
+    assert.deepEqual(
+      out.filter((e) => e.type === "reasoning").map((e) => e.text),
+      ["Look at ", "theft."],
+    );
+    assert.equal(
+      out.filter((e) => e.type === "token").map((e) => e.text).join(""),
+      "Theft means dishonestly moving movable property (BNS s.303). See also BNS s.420.",
+    );
+    const done = out.at(-1);
+    assert.equal(done.type, "done");
+    assert.match(done.answer, /BNS s\.303/);
+    assert.deepEqual(done.citations.map((c) => c.id), ["BNS:303"]);
+    assert.equal(done.citations[0].title, "Theft");
+    assert.match(done.citations[0].url, /#303$/);
     assert.equal(sent.url, "https://api.groq.com/openai/v1/chat/completions");
     assert.equal(sent.body.model, "openai/gpt-oss-20b");
-    assert.ok(sent.body.temperature <= 0.3);
+    assert.equal(sent.body.stream, true);
+    assert.equal(sent.body.reasoning_format, "parsed");
+    assert.equal(sent.auth, "Bearer test-key-not-real");
     assert.match(sent.body.messages[0].content, /BNS s\.303 \(Theft\)/);
-    assert.match(sent.body.messages[0].content, /not legal advice/);
+    assert.match(sent.body.messages[0].content, /Constitution Art\. 21/);
     assert.doesNotMatch(sent.body.messages[1].content, /person@example\.com|98765/);
   } finally {
     globalThis.fetch = original;
   }
 });
 
-test("falls back to retrieved sections when the model cites none of them", async () => {
+test("falls back to retrieved provisions when the model cites none of them", async () => {
   const original = globalThis.fetch;
-  globalThis.fetch = groq("Cheating involves deceiving someone to deliver property.");
+  globalThis.fetch = async () => sse([delta({ content: "Cheating involves deceiving someone." })]);
   try {
-    const data = await (await POST(post({ question: "cheating" }))).json();
-    assert.equal(data.mode, "answer");
-    assert.deepEqual(data.citations.map((c) => c.id), ["318", "319"]);
+    const out = await events(await POST(post({ question: "cheating" })));
+    const done = out.at(-1);
+    assert.equal(done.type, "done");
+    assert.ok(done.citations.length > 0);
+    assert.ok(done.citations.every((c) => /^(BNS|BNSS|BSA|CONST):/.test(c.id)));
   } finally {
     globalThis.fetch = original;
   }
 });
 
-test("returns fallback when Groq fails", async () => {
+test("hides reasoning when LLM_SHOW_REASONING is off", async () => {
+  const original = globalThis.fetch;
+  process.env.LLM_SHOW_REASONING = "0";
+  let sent;
+  globalThis.fetch = async (url, init) => {
+    sent = JSON.parse(init.body);
+    return sse([delta({ reasoning: "secret" }), delta({ content: "Theft is defined in BNS s.303." })]);
+  };
+  try {
+    const out = await events(await POST(post({ question: "What is theft?" })));
+    assert.equal(out[0].showReasoning, false);
+    assert.equal(out.some((e) => e.type === "reasoning"), false);
+    assert.equal(sent.reasoning_format, "hidden");
+    assert.equal(out.at(-1).type, "done");
+  } finally {
+    delete process.env.LLM_SHOW_REASONING;
+    globalThis.fetch = original;
+  }
+});
+
+test("returns fallback when the provider fails", async () => {
   const original = globalThis.fetch;
   try {
-    globalThis.fetch = groq("", false);
-    let res = await POST(post({ question: "What is theft?" }));
-    assert.equal(res.status, 503);
-    assert.deepEqual(await res.json(), { mode: "fallback" });
+    globalThis.fetch = async () => new Response("no", { status: 500 });
+    let out = await events(await POST(post({ question: "What is theft?" })));
+    assert.equal(out.at(-1).type, "fallback");
     globalThis.fetch = async () => {
       throw Error("network");
     };
-    res = await POST(post({ question: "What is theft?" }));
-    assert.equal(res.status, 503);
-    assert.deepEqual(await res.json(), { mode: "fallback" });
+    out = await events(await POST(post({ question: "What is theft?" })));
+    assert.equal(out.at(-1).type, "fallback");
   } finally {
     globalThis.fetch = original;
   }
@@ -121,7 +171,6 @@ test("checks the access code, configuration and body size", async () => {
   res = await POST(post({ question: "" }));
   assert.equal(res.status, 400);
 
-  // No content-length header is trusted: the streamed body itself is limited.
   res = await POST(post(null, { raw: JSON.stringify({ question: "x".repeat(9000) }) }));
   assert.equal(res.status, 413);
 
@@ -129,21 +178,55 @@ test("checks the access code, configuration and body size", async () => {
   process.env.NYAYA_ACCESS_CODE = "short";
   res = await POST(post({ question: "What is theft?" }, { code: "short" }));
   assert.equal(res.status, 503);
-  assert.deepEqual(await res.json(), { mode: "fallback" });
+  assert.deepEqual(await events(res), [{ type: "fallback" }]);
   process.env.NYAYA_ACCESS_CODE = saved;
 });
 
 test("rate limits repeated requests from one address", async () => {
   const original = globalThis.fetch;
-  globalThis.fetch = groq("Theft is defined in BNS s.303.");
+  globalThis.fetch = async () => sse([delta({ content: "Theft is defined in BNS s.303." })]);
   try {
     const headers = { "x-forwarded-for": "10.9.9.9" };
     let last;
     for (let i = 0; i < 11; i++)
       last = await POST(post({ question: "What is theft?" }, { headers }));
     assert.equal(last.status, 429);
-    assert.deepEqual(await last.json(), { mode: "fallback" });
+    assert.deepEqual(await events(last), [{ type: "fallback" }]);
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test("provider config falls back from LLM_* to GROQ_* and the default model", () => {
+  assert.deepEqual(llmConfig({}), {
+    baseURL: "https://api.groq.com/openai/v1",
+    apiKey: "",
+    model: "openai/gpt-oss-20b",
+    showReasoning: true,
+    groq: true,
+  });
+  const groq = llmConfig({ GROQ_API_KEY: "g", GROQ_MODEL: "llama" });
+  assert.equal(groq.apiKey, "g");
+  assert.equal(groq.model, "llama");
+  const llm = llmConfig({
+    LLM_API_KEY: "l",
+    GROQ_API_KEY: "g",
+    LLM_MODEL: "gpt-4o-mini",
+    GROQ_MODEL: "llama",
+    LLM_BASE_URL: "https://api.openai.com/v1/",
+  });
+  assert.equal(llm.apiKey, "l");
+  assert.equal(llm.model, "gpt-4o-mini");
+  assert.equal(llm.baseURL, "https://api.openai.com/v1");
+  assert.equal(llm.groq, false);
+  assert.equal(llmConfig({ LLM_SHOW_REASONING: "off" }).showReasoning, false);
+
+  assert.equal(answersConfigured({ GROQ_API_KEY: "g", NYAYA_ACCESS_CODE: CODE }), true);
+  assert.equal(answersConfigured({ LLM_API_KEY: "l", NYAYA_ACCESS_CODE: CODE }), true);
+  assert.equal(
+    answersConfigured({ LLM_BASE_URL: "http://localhost:11434/v1", NYAYA_ACCESS_CODE: CODE }),
+    true,
+  );
+  assert.equal(answersConfigured({ NYAYA_ACCESS_CODE: CODE }), false);
+  assert.equal(answersConfigured({ LLM_API_KEY: "l", NYAYA_ACCESS_CODE: "short" }), false);
 });

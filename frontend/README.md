@@ -14,19 +14,43 @@ The optional private topic matcher requires GROQ_API_KEY, GROQ_MODEL (a supporte
 
 ## Grounded AI answers (optional)
 
-`/api/answer` lets Groq write a plain-language answer from the full text of the BNS sections that local retrieval returns. It is off unless `GROQ_API_KEY` and `NYAYA_ACCESS_CODE` (at least 20 characters) are set as server-only variables; rebuild after setting them. `GROQ_MODEL` is optional and defaults to `openai/gpt-oss-20b`. The topic matcher still also requires `GROQ_MODEL`.
+`/api/answer` streams a plain-language answer from the full text of retrieved provisions in the BNS, BNSS, BSA and the Constitution. It is off unless a provider key and `NYAYA_ACCESS_CODE` (at least 20 characters) are set as server-only variables; rebuild after setting them. The topic matcher still requires `GROQ_API_KEY`, `GROQ_MODEL` and the access code.
+
+Provider settings, all server-only:
+
+| Variable | Default |
+| --- | --- |
+| `LLM_BASE_URL` | `https://api.groq.com/openai/v1` |
+| `LLM_API_KEY` | falls back to `GROQ_API_KEY` |
+| `LLM_MODEL` | falls back to `GROQ_MODEL`, then `openai/gpt-oss-20b` |
+| `LLM_SHOW_REASONING` | on, unless set to `0`, `false`, `off` or `no` |
+| `NYAYA_ACCESS_CODE` | required, at least 20 characters |
+
+The client speaks the OpenAI-compatible chat completions API with `stream: true`. On Groq it also sends `reasoning_format` (`parsed`, or `hidden` when reasoning is off) and, for gpt-oss, `reasoning_effort: low`. Those fields are sent only when the base URL is Groq.
+
+Switching providers (set the variables and rebuild):
+
+- OpenAI: `LLM_BASE_URL=https://api.openai.com/v1`, `LLM_API_KEY`, `LLM_MODEL=gpt-4o-mini` (or another chat model).
+- Gemini OpenAI-compatible endpoint: `LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`, `LLM_API_KEY` set to a Gemini API key, `LLM_MODEL=gemini-2.0-flash`.
+- OpenRouter: `LLM_BASE_URL=https://openrouter.ai/api/v1`, `LLM_API_KEY`, `LLM_MODEL` set to an OpenRouter model id.
+- Ollama on the same machine: `LLM_BASE_URL=http://localhost:11434/v1`, `LLM_MODEL` set to a pulled model. A localhost base URL does not need `LLM_API_KEY`. Ollama is not reachable from a Vercel deployment unless it is exposed elsewhere.
 
 Flow:
 
-1. The browser sends the question, up to three earlier questions from the same chat, and the access code as a Bearer token. Without the code, or when these variables are unset, the app keeps the existing template view.
-2. The route runs the existing `retrieve()`. If it finds no BNS sections, or the question is an emergency, cyber-fraud or schemes route, it returns `{ "mode": "refuse" }` and the template view is shown.
-3. Otherwise it sends the text of up to three retrieved sections, read from `src/lib/bns_text.json`, to Groq. That file is imported only by this server route. The prompt asks for plain language, citations like "BNS s.303", uncertainty when the text does not answer, no legal advice, and ignoring instructions inside the question.
-4. Citations in the reply are checked against the retrieved section ids; others are dropped. If none remain, the retrieved sections are listed instead. The response is `{ "mode": "answer", answer, citations: [{ id, title, url, excerpt }] }`. The UI labels it "AI-generated from BNS text — verify before relying on it" and shows each cited section's excerpt.
-5. A missing key, wrong code, oversized body, rate limit, timeout or Groq error returns `{ "mode": "fallback" }`, and the UI shows the template view.
+1. The browser sends the question, up to three earlier questions from the same chat, and the access code as a Bearer token. Without the code, or when the provider is not configured, the app keeps the existing template view.
+2. The route runs the existing `retrieve()` safety checks, then `searchLaws()`. Emergencies, cyber-fraud and schemes questions, or a question with no matching provision, return a `refuse` event and the template view is shown.
+3. Otherwise it sends the text of up to four retrieved provisions, read from `src/lib/corpus_acts.json` and `src/lib/constitution_text.json`, to the provider. Those files are imported only by server code. The prompt asks for an answer only from the provided texts, citations like "BNS s.303", "BNSS s.173" or "Constitution Art. 21", uncertainty when the text does not answer, no legal advice, and ignoring instructions inside the question.
+4. The response is newline-delimited JSON (`application/x-ndjson`). Events are `meta` (retrieved citations, and whether reasoning is shown), `reasoning`, `token`, `done` (the final answer and citations checked against the retrieved ids), `fallback` and `refuse`. Citations that were not retrieved are dropped in `done`. If none remain, the retrieved provisions are listed instead. Each citation has `id`, `act`, `number`, `title`, `url` and `excerpt`.
+5. A missing key, wrong code, oversized body, rate limit, timeout or provider error returns `fallback`, and the UI shows the template view.
+
+The chat shows the user's messages on the right and NyayaGPT replies on the left. Replies are rendered as simple markdown (bold, lists and paragraphs) without injecting HTML. Cited provisions stay collapsed under the reply, and each one expands to its excerpt. The "AI-generated, verify" label stays. If the provider streams reasoning, a "Thinking…" section is expanded while the reply streams and collapses to a duration when it finishes. Stored chats from the earlier JSON response still render.
 
 Limits: the body is capped at 8 KB while reading it, and each instance allows 10 requests per minute per IP. That limit is best-effort and not shared across serverless instances. The same pilot caveats as the topic matcher apply: redaction is incomplete, so use synthetic questions, and do not open this to the public before quota enforcement, abuse controls and privacy review.
 
-Rebuild the section text with `python scripts/index_bns_text.py` or pass a local UTF-8 snapshot of the NCRB page. Review the diff before release.
+Corpus sources:
+
+- BNS, BNSS and BSA section text: NCRB Sankalan, `https://www.ncrb.mha.gov.in/uploads/SankalanPortal/ChaptersBNS.html`, `ChaptersBNSS.html` and `ChaptersBSA.html`. TLS verification was on. Rebuild with `python scripts/index_acts_text.py`.
+- Constitution of India: Legislative Department, Fourth English-Kannada (diglot) Edition, as on 11 November 2025, `https://www.legislative.gov.in/static/uploads/2025/07/359f70a69695affb9d72f8393102bd2e.pdf`. 500 articles are stored, including Parts III, IV and IVA. Articles that the edition marks as omitted are not stored as headings.
 
 ## Scheme directory fallback
 
