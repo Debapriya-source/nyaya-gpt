@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
+import { appendTurn, greeting } from "../lib/chat.mjs";
 import Schemes from "./Schemes";
 import {
   retrieve,
@@ -7,7 +8,7 @@ import {
   sectionURL,
   commencement,
 } from "../lib/retrieve.mjs";
-import { topics, prepare, help } from "../lib/guide.mjs";
+import { topics, help } from "../lib/guide.mjs";
 const icons = [
   "M4 4h16v13H9l-5 4z M8 9h8M8 12h5",
   "M3 9h18L12 3zM5 12v6m7-6v6m7-6v6M3 21h18",
@@ -39,7 +40,7 @@ function Library({ records, open }) {
   const hits = records.filter(
     (r) =>
       (filter === "All" || (filter === "Archived") === r.closed) &&
-      [r.title, r.question, r.notes, ...r.steps]
+      [r.title, ...r.turns.map((t) => t.question), r.notes, ...r.steps]
         .join(" ")
         .toLowerCase()
         .includes(q.trim().toLowerCase()),
@@ -47,10 +48,7 @@ function Library({ records, open }) {
   return (
     <>
       <h1>My matters</h1>
-      <p>
-        Each saved question has its own notes and checklist. Refreshing clears
-        this session.
-      </p>
+      <p>Each conversation has its own notes and checklist.</p>
       <div className="filters">
         <label>
           Search matters
@@ -97,7 +95,7 @@ function Library({ records, open }) {
         <p>
           {records.length
             ? "No matches. Try another status or search."
-            : "Start in Ask and select “Save as matter” to keep your first question here."}
+            : "Start a chat in Ask to save a matter here."}
         </p>
       )}
       <div className="row">
@@ -180,22 +178,54 @@ function Evidence({ r }) {
     </>
   );
 }
-export default function Guide({ cloud }) {
+function Turn({ r }) {
+  return (
+    <article className="legal turn">
+      <div className="user">{r.question}</div>
+      <div className="by">
+        <Orbit /> NyayaGPT
+      </div>
+      {r.key === "hello" ? (
+        <p>
+          Hi! How can I help? Ask about Indian law or explore government
+          schemes.
+        </p>
+      ) : r.key === "schemes" ? (
+        <p>Open Schemes to search programmes and check eligibility.</p>
+      ) : (
+        <Evidence r={r} />
+      )}
+    </article>
+  );
+}
+export default function Guide({
+  cloud,
+  initial,
+  persist,
+  account,
+  idle,
+  signedIn,
+  error,
+}) {
   const [page, setPage] = useState(0),
-    [records, save] = useState([]),
+    [records, save] = useState(initial),
     [id, select] = useState(null),
+    [chat, setChat] = useState(initial.find((r) => !r.closed)?.id),
     [draft, edit] = useState(""),
-    [response, reply] = useState(null),
     [busy, wait] = useState(false),
     [code, access] = useState(""),
     [notice, warn] = useState(""),
     [reset, clear] = useState(0);
+  const questionInput = useRef(null);
   const seq = useRef(0);
   useEffect(() => {
     let timer;
     function renew() {
       clearTimeout(timer);
-      timer = setTimeout(() => location.reload(), 1800000);
+      timer = setTimeout(() => {
+        sessionStorage.removeItem("nyaya.guest.v1");
+        idle();
+      }, 1800000);
     }
     renew();
     window.addEventListener("pointerdown", renew);
@@ -205,7 +235,7 @@ export default function Guide({ cloud }) {
       window.removeEventListener("pointerdown", renew);
       window.removeEventListener("keydown", renew);
     };
-  }, []);
+  }, [idle]);
   function go(i) {
     seq.current++;
     wait(false);
@@ -217,14 +247,42 @@ export default function Guide({ cloud }) {
     go(2);
     select(k);
   }
-  function patch(data) {
-    save((prev) => prev.map((r) => (r.id === id ? { ...r, ...data } : r)));
+  const current = records.find((r) => r.id === id);
+  const thread = records.find((r) => r.id === chat && !r.closed);
+  const active = records.filter((r) => !r.closed);
+  const tail = useRef(null);
+  useEffect(() => {
+    if (page === 0 && thread)
+      tail.current?.scrollIntoView({ block: "nearest" });
+  }, [thread, page]);
+  function store(record) {
+    const changed = { ...record };
+    const next = [changed, ...records.filter((r) => r.id !== record.id)];
+    save(next);
+    persist(next, changed);
   }
-  const current = records.find((r) => r.id === id),
-    active = records.filter((r) => !r.closed);
+  function patch(data) {
+    store({ ...current, ...data });
+  }
+  function rename(record) {
+    const title = prompt("Matter name", record.title)?.trim();
+    if (title) store({ ...record, title: title.slice(0, 100), renamed: true });
+  }
+  function append(turn) {
+    const k = thread?.id || crypto.randomUUID();
+    store(appendTurn(thread, turn, k));
+    setChat(k);
+    edit("");
+    questionInput.current?.focus();
+  }
   async function ask(value) {
     const q = value.trim();
     if (!q || busy) return;
+    if (greeting(q)) {
+      warn("");
+      append({ key: "hello", question: q });
+      return;
+    }
     const evidence = retrieve(q);
     let key = evidence.key;
     const ticket = ++seq.current;
@@ -262,25 +320,13 @@ export default function Guide({ cloud }) {
       }
       wait(false);
     }
-    if (key === "schemes") {
-      go(1);
-      edit("");
-      reply(null);
-      return;
-    }
-    reply({ ...prepare(q, key), evidence });
-    edit("");
-    window.scrollTo(0, 0);
-  }
-  function keep() {
-    const k = crypto.randomUUID();
-    save([{ ...response, id: k }, ...records]);
-    reply(null);
-    open(k);
+    append({ question: q, key, evidence });
+    if (key === "schemes") go(1);
   }
   const home = () => {
+    setChat(null);
     go(0);
-    reply(null);
+
     edit("");
     warn("");
   };
@@ -324,7 +370,7 @@ export default function Guide({ cloud }) {
           ))}
           {!active.length && (
             <small style={{ display: "block", padding: "0 14px" }}>
-              Your saved questions will appear here.
+              Your chats will appear here.
             </small>
           )}
         </div>
@@ -333,9 +379,9 @@ export default function Guide({ cloud }) {
             NALSA · 15100 ↗
           </a>
           <small>
-            Session only
-            <br />
-            Clears on refresh or after 30 minutes idle
+            {signedIn
+              ? "Matters saved to account"
+              : "Guest · Saved in this tab for 30 minutes after activity"}
           </small>
         </div>
       </aside>
@@ -344,23 +390,28 @@ export default function Guide({ cloud }) {
           <span>
             {["Ask Nyaya", "Government schemes", "My matters"][page]} · India
           </span>
-          <button
-            onClick={() => {
-              if (
-                confirm(
-                  "Clear this session, including all notes and checklists?",
-                )
-              ) {
-                save([]);
-                access("");
-                clear(reset + 1);
-                home();
-              }
-            }}
-          >
-            Clear session
-          </button>
+          {account}
+          {!signedIn && (
+            <button
+              onClick={() => {
+                if (
+                  confirm(
+                    "Delete guest chats, notes and checklists from this tab?",
+                  )
+                ) {
+                  save([]);
+                  persist([]);
+                  access("");
+                  clear(reset + 1);
+                  home();
+                }
+              }}
+            >
+              Clear session
+            </button>
+          )}
         </header>
+        {error && <p role="alert">{error}</p>}
         <div className="wide" hidden={page !== 1}>
           <Schemes key={reset} />
         </div>
@@ -382,8 +433,44 @@ export default function Guide({ cloud }) {
                     {current.closed ? "Restore" : "Archive"} matter
                   </button>
                 </div>
-                <h2>{current.question}</h2>
-                <Evidence r={current} />
+                <h2>{current.title}</h2>
+                <div className="row">
+                  {!current.closed && (
+                    <button
+                      className="action"
+                      onClick={() => {
+                        setChat(current.id);
+                        edit("");
+                        warn("");
+                        go(0);
+                      }}
+                    >
+                      Continue chat
+                    </button>
+                  )}
+                  <button className="link" onClick={() => rename(current)}>
+                    Rename
+                  </button>
+                  <button
+                    className="link"
+                    onClick={() => {
+                      if (confirm("Delete this chat and its notes?")) {
+                        const next = records.filter((r) => r.id !== id);
+                        save(next);
+                        persist(next, null, id);
+                        go(2);
+                      }
+                    }}
+                  >
+                    Delete
+                  </button>
+                </div>
+                <details>
+                  <summary>Conversation ({current.turns.length})</summary>
+                  {current.turns.map((r, i) => (
+                    <Turn key={i} r={r} />
+                  ))}
+                </details>
                 <h2>Preparation checklist</h2>
                 <small>Personal reminders, not filing requirements</small>
                 {current.steps.map((s, i) => (
@@ -419,68 +506,63 @@ export default function Guide({ cloud }) {
           </div>
         )}
         {page === 0 && (
-          <div className="center">
-            {response ? (
-              <section className="legal" aria-live="polite">
-                <button className="link" onClick={home}>
-                  ← New question
-                </button>
-                <div className="user">{response.question}</div>
-                <Orbit />
-                {notice && <p>{notice}</p>}
-                <Evidence r={response} />
-                {response.evidence?.incident && !response.answer && (
-                  <>
-                    <h3>Did you see it being taken?</h3>
-                    <div className="row">
-                      <button
-                        className="outline"
-                        onClick={() =>
-                          reply({
-                            ...response,
-                            answer:
-                              "You saw it being taken without permission. Dishonest intent still matters. Note what you actually observed and when.",
-                          })
-                        }
-                      >
-                        Yes, without permission
-                      </button>
-                      <button
-                        className="link"
-                        onClick={() =>
-                          reply({
-                            ...response,
-                            answer:
-                              "It is unclear how the item disappeared. Write down when you last had it and keep observations separate from guesses.",
-                          })
-                        }
-                      >
-                        I only know it’s missing
-                      </button>
-                    </div>
-                  </>
-                )}
-                {response.key === "theft" && (
-                  <p className="small">
-                    This is a definition only. The incident date, location and
-                    circumstances may change which law applies.
-                  </p>
-                )}
-                <div className="line row">
-                  <button className="action" onClick={keep}>
-                    Save as matter →
+          <div className={thread ? "center chatting" : "center"}>
+            {thread ? (
+              <>
+                <div className="chatbar">
+                  <strong>{thread.title}</strong>
+                  <button className="link" onClick={() => rename(thread)}>
+                    Rename
                   </button>
-                  <button
-                    className="link"
-                    onClick={() => {
-                      edit(response.question);
-                      reply(null);
-                    }}
-                  >
-                    Edit question
+                  <button className="link" onClick={() => open(thread.id)}>
+                    Notes
+                  </button>
+                  <button className="action" onClick={home}>
+                    New chat
                   </button>
                 </div>
-              </section>
+                <div role="log" aria-label="Conversation">
+                  {thread.turns.map((r, i) => (
+                    <Turn key={i} r={r} />
+                  ))}
+                </div>
+                {thread.turns.at(-1).evidence?.incident &&
+                  !thread.turns.at(-1).answer && (
+                    <div>
+                      <p>Did you see it being taken?</p>
+                      {[
+                        "Yes, without permission",
+                        "I only know it’s missing",
+                      ].map((a, i) => (
+                        <button
+                          className="outline"
+                          key={a}
+                          onClick={() =>
+                            store({
+                              ...thread,
+                              turns: [
+                                ...thread.turns.slice(0, -1),
+                                {
+                                  ...thread.turns.at(-1),
+                                  answer:
+                                    a +
+                                    " — " +
+                                    (i
+                                      ? "Note when you last had it and separate observations from guesses."
+                                      : "Dishonest intent still matters. Note what you actually observed and when."),
+                                },
+                              ],
+                            })
+                          }
+                        >
+                          {a}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                {notice && <p role="status">{notice}</p>}
+                <div ref={tail} />
+              </>
             ) : (
               <>
                 <Orbit />
@@ -489,86 +571,98 @@ export default function Guide({ cloud }) {
                   Ask about Indian law in your own words. I’ll show you the
                   sources.
                 </p>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    ask(draft);
-                  }}
-                >
-                  <textarea
-                    className="entry"
-                    rows={3}
-                    maxLength={800}
-                    placeholder="What’s on your mind?"
-                    aria-label="Your question"
-                    value={draft}
-                    onChange={(e) => edit(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (
-                        e.key === "Enter" &&
-                        !e.shiftKey &&
-                        !e.nativeEvent.isComposing
-                      ) {
-                        e.preventDefault();
-                        ask(draft);
-                      }
-                    }}
-                  />
-                  <div className="row spread">
-                    <small>Leave out names, IDs and addresses.</small>
-                    <button
-                      className="action send"
-                      disabled={busy || !draft.trim()}
-                      aria-label="Ask Nyaya"
-                    >
-                      {busy ? "…" : "↑"}
-                    </button>
-                  </div>
-                </form>
-                <div className="suggest">
-                  {[
-                    "Someone took my phone",
-                    "Explain Article 21",
-                    "Find government schemes",
-                  ].map((t) => (
-                    <button key={t} onClick={() => ask(t)}>
-                      {t}
-                    </button>
-                  ))}
-                </div>
-                <details className="small">
-                  <summary>Coverage and privacy</summary>
-                  <p>
-                    For adults in India. This pilot covers Articles 14, 19 and
-                    21, the definition in BNS §303, search across 358 BNS
-                    section headings and indexed terms, emergency and cyber
-                    fraud contacts, and five central schemes. It offers topic
-                    summaries, not decisions about your case. Notes and matters
-                    stay in this tab until refresh or 30 minutes of inactivity.
-                  </p>
-                  {cloud && (
-                    <label>
-                      Optional private pilot · Enter your access code to send
-                      unmatched questions to Groq for topic selection. Remove
-                      personal details first.{" "}
-                      <a
-                        href="https://console.groq.com/docs/your-data"
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        Data policy
-                      </a>
-                      <input
-                        autoComplete="off"
-                        type="password"
-                        value={code}
-                        onChange={(e) => access(e.target.value)}
-                      />
-                    </label>
-                  )}
-                </details>
               </>
             )}
+            <small className="chatInfo">
+              {signedIn
+                ? "Chats autosave to your account"
+                : "Guest chats autosave in this tab · 30 min idle limit"}{" "}
+              · Each question is searched separately.
+            </small>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                ask(draft);
+              }}
+            >
+              <textarea
+                className="entry"
+                rows={3}
+                maxLength={800}
+                placeholder={
+                  thread ? "Ask another question…" : "What’s on your mind?"
+                }
+                ref={questionInput}
+                aria-label="Your question"
+                value={draft}
+                onChange={(e) => edit(e.target.value)}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "Enter" &&
+                    !e.shiftKey &&
+                    !e.nativeEvent.isComposing
+                  ) {
+                    e.preventDefault();
+                    ask(draft);
+                  }
+                }}
+              />
+              <div className="row spread">
+                <small>Leave out names, IDs and addresses.</small>
+                <button
+                  className="action send"
+                  disabled={busy || !draft.trim()}
+                  aria-label="Ask Nyaya"
+                >
+                  {busy ? "…" : "↑"}
+                </button>
+              </div>
+            </form>
+            {!thread && (
+              <div className="suggest">
+                {[
+                  "Someone took my phone",
+                  "Explain Article 21",
+                  "Find government schemes",
+                ].map((t) => (
+                  <button key={t} onClick={() => ask(t)}>
+                    {t}
+                  </button>
+                ))}
+              </div>
+            )}
+            <details className="small">
+              <summary>Coverage and privacy</summary>
+              <p>
+                For adults in India. This pilot covers Articles 14, 19 and 21,
+                the definition in BNS §303, search across 358 BNS section
+                headings and indexed terms, emergency and cyber fraud contacts,
+                and five central schemes. It offers topic summaries. Signed-in
+                chats and notes are stored in Supabase until you delete them.
+                Guest chats stay in this tab until cleared, closed or idle for
+                30 minutes.
+              </p>
+              {cloud && (
+                <label>
+                  Optional private pilot · Enter your access code to send
+                  unmatched questions to Groq for topic selection. Remove
+                  personal details first.{" "}
+                  <a
+                    href="https://console.groq.com/docs/your-data"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Data policy
+                  </a>
+                  <input
+                    autoComplete="off"
+                    type="password"
+                    value={code}
+                    onChange={(e) => access(e.target.value)}
+                  />
+                </label>
+              )}
+            </details>
           </div>
         )}
         <footer>

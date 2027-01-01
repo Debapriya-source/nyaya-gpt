@@ -19,5 +19,17 @@ The optional private topic matcher requires GROQ_API_KEY, GROQ_MODEL (a supporte
 - Safety and jurisdiction checks precede general lookup. Explicit Act plus section bypasses ranking. Topic searches use heading boosts, BM25-style term scoring, and curated vocabulary. Ranked matches are research links, not legal conclusions. The model can suggest only a fixed topic, never write citations. No automatic application of law to personal facts.
 - Tests cover the 358 anchor mappings, selected example queries and refusals. They are development regression tests. They do not independently validate source completeness, legal accuracy or performance on real user questions.
 - Before public use, have an Indian legal reviewer prepare a blind set covering ambiguous facts, current amendments, historical cases, state rules, exceptions, unsupported questions and emergencies. Assess first and top-three citation recall, wrong-law rates, false abstentions and unsafe guidance separately. Audit the underlying provisions and scheme rules. Any unsupported substantive answer blocks launch.
-- Matters and profiles use browser memory only. Refresh or inactivity clears the session. No attachments or server-side case storage.
 
+
+## Chat and optional accounts
+
+Guest conversations autosave in sessionStorage for this tab. Refresh restores the most recent open matter. Clear session removes guest records. Inactivity clears the tab after 30 minutes. Chat history provides a timeline only. Each question runs through retrieval independently. The first meaningful question supplies a short title until the user renames it.
+
+### Supabase setup
+
+1. In a dedicated Supabase project, run the SQL in supabase/migrations/20260101000000_nyaya_matters.sql once. It creates public.nyaya_matters and restricts each authenticated user to their own rows. Verify the policies with two test accounts before use.
+2. In Authentication enable Email and set the site URL to https://nyayagpt.debapriyadas.com. Allow the exact root URL with trailing slash for redirects. For development add http://localhost:3000/. The PKCE flow keeps state in session storage. Open reset links in the original browser tab.
+3. Configure NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in the build environment and rebuild. Use the public project URL and publishable key only. Never put a secret or service-role key in this app. Missing configuration enables guest mode.
+4. Optional Google login requires a Google web OAuth client. Register the callback shown by Supabase, enter the client ID and secret in the Supabase Google provider settings and enable it. Set NEXT_PUBLIC_GOOGLE_LOGIN=1 and rebuild. Check provider consent and email delivery before launch.
+
+Signed-in chats and notes persist until deleted. Signing out returns to separate guest records. Concurrent edits use last-write-wins. Wait for saving to finish before leaving. Check free plan quotas and configure SMTP for public registration.

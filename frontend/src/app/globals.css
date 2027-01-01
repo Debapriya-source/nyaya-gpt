@@ -769,3 +769,21 @@ button:disabled {
     font-size: 16px;
   }
 }
+.c .chatting {margin:0 auto;padding:0 0 24px;overflow-wrap:anywhere}
+.chatbar,.turn .by {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.chatbar {padding:12px 0;border-bottom:1px solid #e7e5ee;font-size:14px}
+.chatbar strong {flex:1;min-width:110px}
+.c .turn {margin:24px 0;max-width:none}
+.c .turn .by {font-weight:600;font-size:14px;color:var(--accent);gap:8px}
+.c .turn .orbit {width:26px;margin:0}
+.c .turn .user {margin:12px 0 18px auto;white-space:pre-wrap}
+.c .turn h2 {font-size:22px;letter-spacing:-.6px;margin-top:12px}
+.c .turn p {font-size:16px;line-height:1.6}
+.chatInfo {display:block;text-align:center;margin:18px 0 8px}
+.c .chatting form {position:sticky;bottom:8px;background:white;margin-top:8px;z-index:1}
+.c .chatting textarea {height:56px}
+.login {margin:auto;width:min(92vw,400px);border:0;border-radius:20px;padding:24px;color:inherit}
+.login::backdrop {background:#18172c66}
+.c .login form {display:grid;gap:14px;padding:0;border:0;box-shadow:none;margin:14px 0}
+.login input {display:block;width:100%;padding:10px;border:1px solid #cecbdc;border-radius:9px;font-size:16px}
+.login p {font-size:14px;margin:14px 0}

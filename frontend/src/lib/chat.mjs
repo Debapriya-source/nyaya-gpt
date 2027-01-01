@@ -1,0 +1,38 @@
+import { prepare, topics } from "./guide.mjs";
+
+export function greeting(q) {
+  return /^(?:(?:hi+|hey+|hello|namaste|नमस्ते|good (?:morning|afternoon|evening))(?:\s+(?:there|nyaya(?:gpt)?))?|👋)[\s.!?,🙏👋]*$/iu.test(
+    q.trim(),
+  );
+}
+
+export function appendTurn(previous, turn, id) {
+  const turns = [...(previous?.turns ?? []), turn];
+  const first =
+    turns.find((t) => t.key !== "hello" && t.key !== "other") ??
+    turns.find((t) => t.key !== "hello") ??
+    turn;
+  const base = prepare(first.question, first.key);
+  const name =
+    first.key === "hello"
+      ? "New conversation"
+      : first.key === "lookup" && first.evidence.exact
+        ? "BNS §" + first.evidence.ids[0]
+        : first.question
+            .replace(/^(hi|hey|hello)\b[,!\s]+/i, "")
+            .replace(/\s+/g, " ")
+            .slice(0, 64);
+  const upgrade = previous?.key === "hello" || previous?.key === "other";
+  return {
+    ...base,
+    ...previous,
+    id,
+    turns,
+    key: first.key,
+    question: first.question,
+    title: previous?.renamed ? previous.title : name || topics[first.key][0],
+    ...(upgrade && !previous.checks.some(Boolean)
+      ? { steps: base.steps, checks: base.checks }
+      : {}),
+  };
+}
