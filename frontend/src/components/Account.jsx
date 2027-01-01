@@ -3,10 +3,19 @@ import { useEffect, useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 import Guide from "./Guide";
 
+// Only the official origin may default to the hosted project.
+const officialSite = () => location.origin === "https://nyayagpt.debapriyadas.com";
+const googleEnabled = () =>
+  (process.env.NEXT_PUBLIC_GOOGLE_LOGIN ?? (officialSite() ? "1" : "0")) === "1";
+
 let client;
 function connect() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  let url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  let key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  if (!url && !key && officialSite()) {
+    url = "https://jqffogzgwtxyshpdtwib.supabase.co";
+    key = "sb_publishable_q6T5MGGhzoGJunib574LHw_Jr2KACrc";
+  }
   if (!url || !key) return null;
   return (client ??= createClient(url, key, {
     auth: { storage: sessionStorage, flowType: "pkce" },
@@ -331,7 +340,7 @@ function Login({ api, user, saving }) {
               <button disabled={busy} className="action">
                 {mode}
               </button>
-              {process.env.NEXT_PUBLIC_GOOGLE_LOGIN === "1" && (
+              {googleEnabled() && (
                 <button
                   disabled={busy}
                   className="outline"

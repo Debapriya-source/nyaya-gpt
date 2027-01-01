@@ -1,4 +1,3 @@
-begin;
 create table public.nyaya_matters (
   owner_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
   id uuid not null,
@@ -12,4 +11,3 @@ grant select, insert, update, delete on public.nyaya_matters to authenticated;
 create policy own_matters on public.nyaya_matters for all to authenticated
 using ((select auth.uid()) = owner_id)
 with check ((select auth.uid()) = owner_id);
-commit;
