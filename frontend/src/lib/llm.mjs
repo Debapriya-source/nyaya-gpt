@@ -1,0 +1,74 @@
+// Provider-neutral streaming client for OpenAI-compatible chat completions.
+
+export function llmConfig(env = process.env) {
+  const baseURL = (env.LLM_BASE_URL || "https://api.groq.com/openai/v1").replace(/\/+$/, "");
+  const apiKey = env.LLM_API_KEY || env.GROQ_API_KEY || "";
+  const model = env.LLM_MODEL || env.GROQ_MODEL || "openai/gpt-oss-20b";
+  const showReasoning = !/^(0|false|off|no)$/i.test(env.LLM_SHOW_REASONING ?? "1");
+  return { baseURL, apiKey, model, showReasoning, groq: /(^|\/\/|\.)groq\.com/.test(baseURL) };
+}
+
+export function answersConfigured(env = process.env) {
+  const { apiKey, baseURL } = llmConfig(env);
+  const code = env.NYAYA_ACCESS_CODE || "";
+  // Local servers such as Ollama need no key.
+  const local = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(baseURL);
+  return Boolean((apiKey || local) && code.length >= 20);
+}
+
+// Yields { type: "reasoning" | "token", text } from an SSE chat completion stream.
+export async function* streamChat({ messages, signal, config = llmConfig(), maxTokens = 900 }) {
+  const body = {
+    model: config.model,
+    temperature: 0.2,
+    max_completion_tokens: maxTokens,
+    stream: true,
+    messages,
+  };
+  if (config.groq) {
+    body.reasoning_format = config.showReasoning ? "parsed" : "hidden";
+    if (/gpt-oss/.test(config.model)) body.reasoning_effort = "low";
+  }
+  const headers = { "Content-Type": "application/json" };
+  if (config.apiKey) headers.Authorization = "Bearer " + config.apiKey;
+  const response = await fetch(config.baseURL + "/chat/completions", {
+    method: "POST",
+    cache: "no-store",
+    signal,
+    headers,
+    body: JSON.stringify(body),
+  });
+  if (!response.ok || !response.body)
+    throw Error("Provider responded " + response.status);
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const parse = function* (line) {
+    line = line.trim();
+    if (!line.startsWith("data:")) return;
+    const data = line.slice(5).trim();
+    if (!data || data === "[DONE]") return;
+    let json;
+    try {
+      json = JSON.parse(data);
+    } catch {
+      return;
+    }
+    const delta = json.choices?.[0]?.delta || {};
+    const reasoning = delta.reasoning ?? delta.reasoning_content;
+    if (typeof reasoning === "string" && reasoning)
+      yield { type: "reasoning", text: reasoning };
+    if (typeof delta.content === "string" && delta.content)
+      yield { type: "token", text: delta.content };
+  };
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop();
+    for (const line of lines) yield* parse(line);
+  }
+  buffer += decoder.decode();
+  if (buffer) yield* parse(buffer);
+}
