@@ -111,6 +111,38 @@ function Library({ records, open }) {
 }
 function Evidence({ r }) {
   const [title, description, label, url] = topics[r.key];
+  if (r.generated)
+    return (
+      <>
+        <p className="small subtle">
+          AI-generated from BNS text — verify before relying on it
+        </p>
+        <p className="generated">{r.generated.answer}</p>
+        <div className="source">
+          <strong>Cited sections</strong>
+          {r.generated.citations.map((c) => (
+            <details className="small" key={c.id}>
+              <summary>
+                BNS §{c.id} · {c.title}
+              </summary>
+              <p className="excerpt">{c.excerpt}</p>
+              <a
+                className="link"
+                href={c.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Read the full section on NCRB ↗
+              </a>
+            </details>
+          ))}
+        </div>
+        <p className="small">
+          General information only, not legal advice. This answer does not
+          confirm the applicable version, exceptions or penalties.
+        </p>
+      </>
+    );
   return (
     <>
       <h2>{title}</h2>
@@ -200,6 +232,7 @@ function Turn({ r }) {
 }
 export default function Guide({
   cloud,
+  answers,
   initial,
   persist,
   account,
@@ -215,8 +248,14 @@ export default function Guide({
     [busy, wait] = useState(false),
     [code, access] = useState(""),
     [notice, warn] = useState(""),
-    [reset, clear] = useState(0);
+    [reset, clear] = useState(0),
+    [dialog, setDialog] = useState(null),
+    [name, setName] = useState("");
   const questionInput = useRef(null);
+  const modal = useRef(null);
+  useEffect(() => {
+    if (dialog && !modal.current?.open) modal.current?.showModal();
+  }, [dialog]);
   const seq = useRef(0);
   useEffect(() => {
     let timer;
@@ -265,8 +304,22 @@ export default function Guide({
     store({ ...current, ...data });
   }
   function rename(record) {
-    const title = prompt("Matter name", record.title)?.trim();
-    if (title) store({ ...record, title: title.slice(0, 100), renamed: true });
+    setName(record.title);
+    setDialog({ kind: "rename", record });
+  }
+  function remove(target) {
+    const next = records.filter((r) => r.id !== target);
+    save(next);
+    persist(next, null, target);
+    if (chat === target) setChat(null);
+    go(2);
+  }
+  function clearSession() {
+    save([]);
+    persist([]);
+    access("");
+    clear(reset + 1);
+    home();
   }
   function append(turn) {
     const k = thread?.id || crypto.randomUUID();
@@ -287,7 +340,47 @@ export default function Guide({
     let key = evidence.key;
     const ticket = ++seq.current;
     warn("");
-    if (key === "other" && cloud && code.trim()) {
+    let generated = null;
+    if (
+      answers &&
+      code.trim() &&
+      !["danger", "fraud", "schemes"].includes(key)
+    ) {
+      wait(true);
+      try {
+        const history = (thread?.turns || [])
+          .map((t) => t.question)
+          .filter((t) => !greeting(t))
+          .slice(-3);
+        const res = await fetch("/api/answer", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + code.trim(),
+          },
+          body: JSON.stringify({ question: q, history }),
+          signal: AbortSignal.timeout(14000),
+        });
+        const data = await res.json();
+        if (ticket !== seq.current) return;
+        if (
+          res.ok &&
+          data.mode === "answer" &&
+          typeof data.answer === "string" &&
+          Array.isArray(data.citations)
+        )
+          generated = { answer: data.answer, citations: data.citations };
+        else if (res.status === 403)
+          warn("Access code not accepted. Showing local guidance only.");
+        else if (data.mode !== "refuse")
+          warn("AI answer unavailable. Showing local guidance only.");
+      } catch {
+        if (ticket !== seq.current) return;
+        warn("AI answer unavailable. Showing local guidance only.");
+      }
+      wait(false);
+    }
+    if (!generated && key === "other" && cloud && code.trim()) {
       wait(true);
       try {
         const res = await fetch("/api/topic", {
@@ -320,7 +413,7 @@ export default function Guide({
       }
       wait(false);
     }
-    append({ question: q, key, evidence });
+    append({ question: q, key, evidence, ...(generated && { generated }) });
     if (key === "schemes") go(1);
   }
   const home = () => {
@@ -394,17 +487,7 @@ export default function Guide({
           {!signedIn && (
             <button
               onClick={() => {
-                if (
-                  confirm(
-                    "Delete guest chats, notes and checklists from this tab?",
-                  )
-                ) {
-                  save([]);
-                  persist([]);
-                  access("");
-                  clear(reset + 1);
-                  home();
-                }
+                setDialog({ kind: "clear" });
               }}
             >
               Clear session
@@ -454,12 +537,7 @@ export default function Guide({
                   <button
                     className="link"
                     onClick={() => {
-                      if (confirm("Delete this chat and its notes?")) {
-                        const next = records.filter((r) => r.id !== id);
-                        save(next);
-                        persist(next, null, id);
-                        go(2);
-                      }
+                      setDialog({ kind: "delete", id });
                     }}
                   >
                     Delete
@@ -642,10 +720,16 @@ export default function Guide({
                 Guest chats stay in this tab until cleared, closed or idle for
                 30 minutes.
               </p>
-              {cloud && (
+              {(cloud || answers) && (
                 <label>
-                  Optional private pilot · Enter your access code to send
-                  unmatched questions to Groq for topic selection. Remove
+                  Optional private pilot · Enter your access code to{" "}
+                  {answers
+                    ? "let Groq write answers from the retrieved BNS text"
+                    : "send unmatched questions to Groq for topic selection"}
+                  {answers && cloud
+                    ? ", and to send unmatched questions to Groq for topic selection"
+                    : ""}
+                  . Remove
                   personal details first.{" "}
                   <a
                     href="https://console.groq.com/docs/your-data"
@@ -664,6 +748,71 @@ export default function Guide({
               )}
             </details>
           </div>
+        )}
+        {dialog && (
+          <dialog
+            ref={modal}
+            className="login"
+            aria-labelledby="dialogTitle"
+            onClose={() => setDialog(null)}
+          >
+            <form
+              method="dialog"
+              onSubmit={() => {
+                if (dialog.kind === "rename") {
+                  const title = name.trim();
+                  if (title)
+                    store({
+                      ...dialog.record,
+                      title: title.slice(0, 100),
+                      renamed: true,
+                    });
+                } else if (dialog.kind === "delete") remove(dialog.id);
+                else clearSession();
+              }}
+            >
+              <h2 id="dialogTitle">
+                {dialog.kind === "rename"
+                  ? "Rename chat"
+                  : dialog.kind === "delete"
+                    ? "Delete this chat?"
+                    : "Clear this session?"}
+              </h2>
+              {dialog.kind === "rename" ? (
+                <label>
+                  Matter name
+                  <input
+                    value={name}
+                    maxLength={100}
+                    autoFocus
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                </label>
+              ) : (
+                <p>
+                  {dialog.kind === "delete"
+                    ? "This removes the chat and its notes. This cannot be undone."
+                    : "This removes guest chats, notes and checklists from this tab."}
+                </p>
+              )}
+              <div className="row">
+                <button
+                  type="button"
+                  className="outline"
+                  autoFocus={dialog.kind !== "rename"}
+                  onClick={() => modal.current?.close()}
+                >
+                  Cancel
+                </button>
+                <button
+                  className="action"
+                  disabled={dialog.kind === "rename" && !name.trim()}
+                >
+                  {dialog.kind === "rename" ? "Save" : "Delete"}
+                </button>
+              </div>
+            </form>
+          </dialog>
         )}
         <footer>
           General information only ·{" "}

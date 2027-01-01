@@ -77,7 +77,7 @@ function guest() {
   } catch {}
   return [];
 }
-export default function Account({ cloud }) {
+export default function Account({ cloud, answers }) {
   const pending = useRef(Promise.resolve());
   const latest = useRef(new Map());
   const [saving, markSaving] = useState(false);
@@ -197,6 +197,7 @@ export default function Account({ cloud }) {
     <Guide
       key={user?.id || "guest"}
       cloud={cloud}
+      answers={answers}
       initial={initial}
       persist={(...args) => {
         if (!user) return persist(...args);
@@ -224,8 +225,13 @@ export default function Account({ cloud }) {
 
 function Login({ api, user, saving }) {
   const [mode, change] = useState("Sign in"),
+    [elsewhere, setElsewhere] = useState(false),
     [message, say] = useState(""),
     [busy, wait] = useState(false);
+  useEffect(() => {
+    const check = () => setElsewhere(!officialSite());
+    Promise.resolve().then(check);
+  }, []);
   if (user)
     return (
       <button
@@ -251,6 +257,14 @@ function Login({ api, user, saving }) {
   }
   return (
     <>
+      {elsewhere && (
+        <small className="subtle originNote">
+          Sign-in is available at{" "}
+          <a className="link" href="https://nyayagpt.debapriyadas.com">
+            nyayagpt.debapriyadas.com
+          </a>
+        </small>
+      )}
       <button
         className="link"
         onClick={() => document.getElementById("login").showModal()}

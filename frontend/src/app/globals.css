@@ -787,3 +787,7 @@ button:disabled {
 .c .login form {display:grid;gap:14px;padding:0;border:0;box-shadow:none;margin:14px 0}
 .login input {display:block;width:100%;padding:10px;border:1px solid #cecbdc;border-radius:9px;font-size:16px}
 .login p {font-size:14px;margin:14px 0}
+.login form .row {display:flex;gap:10px;justify-content:flex-end}
+.originNote {margin-right:10px}
+.generated {white-space:pre-wrap}
+.excerpt {white-space:pre-wrap}
