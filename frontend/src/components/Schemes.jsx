@@ -1,3 +1,4 @@
+import Directory from "./Directory";
 import { useState } from "react";
 import { catalogue, check } from "../lib/schemes.mjs";
 const yes = ["Unsure", "Yes", "No"];
@@ -36,6 +37,8 @@ export default function Schemes() {
     return (
       <>
         <h1>Find schemes for you</h1>
+        <Directory />
+        <h2>Check eligibility</h2>
         <p>
           Check five national programmes for new applicants. Your answers stay
           in this tab.
