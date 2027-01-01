@@ -1,0 +1,29 @@
+name: Nyaya V3 checks
+on:
+  push:
+    branches: [v3-litellm-wip, v3]
+    paths: ['frontend/**', '.github/workflows/v3.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install --require-hashes --only-binary=:all: -r requirements.txt
+      - run: python -m unittest discover -s tests -p 'test_*.py'
+      - run: npm ci --no-audit --no-fund
+      - run: npm test && npm run lint && npm run build
+

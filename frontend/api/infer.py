@@ -26,7 +26,7 @@ LOCAL = "ollama_chat/llama3.2:3b"
 IS_LOCAL = __name__ == "__main__" and not os.getenv("VERCEL")
 MODEL = os.getenv("LLM_MODEL") or (LOCAL if IS_LOCAL else DEFAULT)
 gate = threading.Lock()
-last_call = 0.0
+last_call = -float("inf")
 
 
 def complete(model, system, query):
@@ -79,7 +79,7 @@ class handler(BaseHTTPRequestHandler):
                 return self.reply(403)
         else:
             code = os.getenv("NYAYA_ACCESS_CODE", "")
-            if len(code)<20 or MODEL.startswith(("ollama/", "ollama_chat/")):
+            if (MODEL.startswith("groq/") and not os.getenv("GROQ_API_KEY")) or len(code)<20 or MODEL.startswith(("ollama/", "ollama_chat/")):
                 return self.reply(503)
             if not secrets.compare_digest(self.headers.get("Authorization","").encode(), ("Bearer "+code).encode()):
                 return self.reply(403)
@@ -99,15 +99,12 @@ class handler(BaseHTTPRequestHandler):
             last_call = time.monotonic()
         try:
             result = route(text)
-        except Exception:
+        except Exception as exc:
+            # Log only the class, never the request, access code or provider response.
+            print("Topic inference unavailable", type(exc).__name__)
             return self.reply(503)
         return self.reply(200,result)
 
 
 if IS_LOCAL:
     ThreadingHTTPServer(("127.0.0.1",8787),handler).serve_forever()
-
-
-
-
-
