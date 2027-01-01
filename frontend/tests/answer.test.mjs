@@ -103,7 +103,7 @@ test("streams reasoning and tokens, then filters citations in done", async () =>
     assert.equal(sent.body.stream, true);
     assert.equal(sent.body.reasoning_format, "parsed");
     assert.equal(sent.auth, "Bearer test-key-not-real");
-    assert.match(sent.body.messages[0].content, /BNS s\.303 \(Theft\)/);
+    assert.match(sent.body.messages[0].content, /BNS s\.303 \[Bharatiya Nyaya Sanhita, 2023\] \(Theft\)/);
     assert.match(sent.body.messages[0].content, /Constitution Art\. 21/);
     assert.doesNotMatch(sent.body.messages[1].content, /person@example\.com|98765/);
   } finally {
