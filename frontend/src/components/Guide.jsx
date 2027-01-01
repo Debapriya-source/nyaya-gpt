@@ -9,6 +9,7 @@ import {
   commencement,
 } from "../lib/retrieve.mjs";
 import { topics, help } from "../lib/guide.mjs";
+import { parseMarkdown } from "../lib/markdown.mjs";
 const icons = [
   "M4 4h16v13H9l-5 4z M8 9h8M8 12h5",
   "M3 9h18L12 3zM5 12v6m7-6v6m7-6v6M3 21h18",
@@ -210,13 +211,152 @@ function Evidence({ r }) {
     </>
   );
 }
+function Inline({ parts }) {
+  return parts.map((p, i) =>
+    p.bold ? <strong key={i}>{p.text}</strong> : <span key={i}>{p.text}</span>,
+  );
+}
+function Markdown({ text }) {
+  return parseMarkdown(text).map((b, i) =>
+    b.type === "list" ? (
+      b.ordered ? (
+        <ol key={i}>
+          {b.items.map((item, j) => (
+            <li key={j}>
+              <Inline parts={item} />
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <ul key={i}>
+          {b.items.map((item, j) => (
+            <li key={j}>
+              <Inline parts={item} />
+            </li>
+          ))}
+        </ul>
+      )
+    ) : (
+      <p key={i}>
+        {b.lines.map((parts, j) => (
+          <span key={j}>
+            {j > 0 && <br />}
+            <Inline parts={parts} />
+          </span>
+        ))}
+      </p>
+    ),
+  );
+}
+const citeLabel = (c) =>
+  c.label ||
+  (c.act === "CONST"
+    ? "Constitution Art. " + c.number
+    : c.act
+      ? c.act + " §" + c.number
+      : "BNS §" + c.id);
+function Thinking({ text, streaming, ms }) {
+  if (!text) return null;
+  return (
+    <details className="thinking" open={streaming || undefined}>
+      <summary>
+        {streaming
+          ? "Thinking…"
+          : "Thought for " + Math.max(1, Math.round((ms || 0) / 1000)) + "s"}
+      </summary>
+      <p>{text}</p>
+    </details>
+  );
+}
+function Citations({ citations }) {
+  if (!citations?.length) return null;
+  return (
+    <details className="citations">
+      <summary>Cited provisions ({citations.length})</summary>
+      {citations.map((c) => (
+        <details className="small" key={c.id}>
+          <summary>
+            {citeLabel(c)} · {c.title}
+          </summary>
+          <p className="excerpt">{c.excerpt}</p>
+          <a className="link" href={c.url} target="_blank" rel="noreferrer">
+            Read the official source ↗
+          </a>
+        </details>
+      ))}
+    </details>
+  );
+}
+function BotBubble({ children }) {
+  return (
+    <div className="botRow">
+      <div className="avatar" aria-hidden="true">
+        <Orbit />
+      </div>
+      <div className="bot">
+        <div className="by">NyayaGPT</div>
+        {children}
+      </div>
+    </div>
+  );
+}
+function PendingTurn({ p }) {
+  return (
+    <article className="turn chatTurn" aria-live="polite">
+      <div className="userRow">
+        <div className="user">{p.question}</div>
+      </div>
+      <BotBubble>
+        <Thinking text={p.reasoning} streaming />
+        {!p.answer && !p.reasoning && (
+          <div className="typing" aria-label="NyayaGPT is typing">
+            <span />
+            <span />
+            <span />
+          </div>
+        )}
+        {p.answer && (
+          <div className="generated">
+            <Markdown text={p.answer} />
+          </div>
+        )}
+      </BotBubble>
+    </article>
+  );
+}
 function Turn({ r }) {
   return (
-    <article className="legal turn">
-      <div className="user">{r.question}</div>
-      <div className="by">
-        <Orbit /> NyayaGPT
+    <article className="turn chatTurn">
+      <div className="userRow">
+        <div className="user">{r.question}</div>
       </div>
+      <BotBubble>
+      {r.generated ? (
+        <>
+          <Thinking text={r.generated.reasoning} ms={r.generated.reasoningMs} />
+          <p className="small subtle aiLabel">
+            AI-generated from legal text — verify before relying on it
+          </p>
+          <div className="generated">
+            <Markdown text={r.generated.answer} />
+          </div>
+          {r.generated.note && <p className="small">{r.generated.note}</p>}
+          <Citations citations={r.generated.citations} />
+          <p className="small">
+            General information only, not legal advice.
+          </p>
+        </>
+      ) : r.key === "hello" ? (
+        <p>
+          Hi! How can I help? Ask about Indian law or explore government
+          schemes.
+        </p>
+      ) : r.key === "schemes" ? (
+        <p>Open Schemes to search programmes and check eligibility.</p>
+      ) : (
+        <Evidence r={r} />
+      )}
+      </BotBubble>
       {r.key === "hello" ? (
         <p>
           Hi! How can I help? Ask about Indian law or explore government
@@ -250,6 +390,7 @@ export default function Guide({
     [notice, warn] = useState(""),
     [reset, clear] = useState(0),
     [dialog, setDialog] = useState(null),
+    [pending, setPending] = useState(null),
     [name, setName] = useState("");
   const questionInput = useRef(null);
   const modal = useRef(null);
@@ -291,9 +432,9 @@ export default function Guide({
   const active = records.filter((r) => !r.closed);
   const tail = useRef(null);
   useEffect(() => {
-    if (page === 0 && thread)
-      tail.current?.scrollIntoView({ block: "nearest" });
-  }, [thread, page]);
+    if (page === 0 && (thread || pending))
+      tail.current?.scrollIntoView({ block: "end" });
+  }, [thread, page, pending]);
   function store(record) {
     const changed = { ...record };
     const next = [changed, ...records.filter((r) => r.id !== record.id)];
@@ -347,6 +488,8 @@ export default function Guide({
       !["danger", "fraud", "schemes"].includes(key)
     ) {
       wait(true);
+      const live = { question: q, answer: "", reasoning: "", citations: [], started: Date.now() };
+      setPending(live);
       try {
         const history = (thread?.turns || [])
           .map((t) => t.question)
@@ -359,25 +502,54 @@ export default function Guide({
             Authorization: "Bearer " + code.trim(),
           },
           body: JSON.stringify({ question: q, history }),
-          signal: AbortSignal.timeout(14000),
+          signal: AbortSignal.timeout(28000),
         });
-        const data = await res.json();
         if (ticket !== seq.current) return;
-        if (
-          res.ok &&
-          data.mode === "answer" &&
-          typeof data.answer === "string" &&
-          Array.isArray(data.citations)
-        )
-          generated = { answer: data.answer, citations: data.citations };
-        else if (res.status === 403)
+        if (res.status === 403) {
           warn("Access code not accepted. Showing local guidance only.");
-        else if (data.mode !== "refuse")
-          warn("AI answer unavailable. Showing local guidance only.");
+        } else if (!res.body) {
+          throw Error();
+        } else {
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+          let finished = null;
+          let refused = false;
+          let failed = !res.ok;
+          const handle = (event) => {
+            if (event.type === "meta") live.citations = event.citations || [];
+            else if (event.type === "reasoning") live.reasoning += event.text || "";
+            else if (event.type === "token") live.answer += event.text || "";
+            else if (event.type === "done") finished = event;
+            else if (event.type === "refuse") refused = true;
+            else if (event.type === "fallback") failed = true;
+            setPending({ ...live });
+          };
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split("\\n");
+            buffer = lines.pop();
+            for (const l of lines) if (l.trim()) handle(JSON.parse(l));
+            if (ticket !== seq.current) return;
+          }
+          if (buffer.trim()) handle(JSON.parse(buffer));
+          if (finished && typeof finished.answer === "string")
+            generated = {
+              answer: finished.answer,
+              citations: Array.isArray(finished.citations) ? finished.citations : [],
+              reasoning: live.reasoning,
+              reasoningMs: finished.reasoningMs || Date.now() - live.started,
+            };
+          else if (!refused && (failed || live.answer))
+            warn("AI answer unavailable. Showing local guidance only.");
+        }
       } catch {
         if (ticket !== seq.current) return;
         warn("AI answer unavailable. Showing local guidance only.");
       }
+      setPending(null);
       wait(false);
     }
     if (!generated && key === "other" && cloud && code.trim()) {
@@ -584,28 +756,33 @@ export default function Guide({
           </div>
         )}
         {page === 0 && (
-          <div className={thread ? "center chatting" : "center"}>
-            {thread ? (
+          <div className={thread || pending ? "center chatting" : "center"}>
+            {thread || pending ? (
               <>
                 <div className="chatbar">
-                  <strong>{thread.title}</strong>
-                  <button className="link" onClick={() => rename(thread)}>
-                    Rename
-                  </button>
-                  <button className="link" onClick={() => open(thread.id)}>
-                    Notes
-                  </button>
+                  <strong>{thread?.title || "New conversation"}</strong>
+                  {thread && (
+                    <>
+                      <button className="link" onClick={() => rename(thread)}>
+                        Rename
+                      </button>
+                      <button className="link" onClick={() => open(thread.id)}>
+                        Notes
+                      </button>
+                    </>
+                  )}
                   <button className="action" onClick={home}>
                     New chat
                   </button>
                 </div>
                 <div role="log" aria-label="Conversation">
-                  {thread.turns.map((r, i) => (
+                  {(thread?.turns || []).map((r, i) => (
                     <Turn key={i} r={r} />
                   ))}
                 </div>
-                {thread.turns.at(-1).evidence?.incident &&
-                  !thread.turns.at(-1).answer && (
+                {pending && <PendingTurn p={pending} />}
+                {thread?.turns.at(-1).evidence?.incident &&
+                  !thread?.turns.at(-1).answer && (
                     <div>
                       <p>Did you see it being taken?</p>
                       {[

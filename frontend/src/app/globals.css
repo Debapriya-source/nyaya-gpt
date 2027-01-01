@@ -791,3 +791,27 @@ button:disabled {
 .originNote {margin-right:10px}
 .generated {white-space:pre-wrap}
 .excerpt {white-space:pre-wrap}
+.chatTurn {margin:18px 0}
+.userRow {display:flex;justify-content:flex-end}
+.c .chatTurn .user {margin:0;max-width:min(78%,560px)}
+.botRow {display:flex;gap:10px;align-items:flex-start;margin-top:12px}
+.avatar {flex:0 0 28px;width:28px;height:28px;border-radius:50%;overflow:hidden;background:#f0eff9;display:grid;place-items:center}
+.c .avatar .orbit {width:22px;margin:0}
+.bot {background:#f7f7fb;border:1px solid #e7e5ee;border-radius:4px 18px 18px 18px;padding:10px 14px;max-width:min(86%,680px);min-width:0}
+.bot .by {margin:0 0 6px;font-size:12px;font-weight:600;color:var(--accent)}
+.bot p {margin:6px 0}
+.bot ul,.bot ol {margin:6px 0;padding-left:22px}
+.bot h2 {font-size:18px;margin:4px 0}
+.citations,.thinking {margin-top:8px;font-size:14px}
+.citations details,.thinking {border-top:1px solid #e7e5ee;padding-top:6px}
+.aiLabel {margin-top:0}
+.typing {display:flex;gap:5px;padding:6px 0}
+.typing span {width:7px;height:7px;border-radius:50%;background:#8b86a8;animation:typing 1.2s infinite ease-in-out}
+.typing span:nth-child(2) {animation-delay:.2s}
+.typing span:nth-child(3) {animation-delay:.4s}
+@keyframes typing {0%,80%,100%{opacity:.3;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
+@media (max-width:720px) {
+  .c .chatTurn .user {max-width:88%}
+  .bot {max-width:92%;padding:9px 11px}
+  .avatar {flex-basis:24px;width:24px;height:24px}
+}
