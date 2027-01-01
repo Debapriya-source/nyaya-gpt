@@ -14,7 +14,7 @@ The optional private topic matcher requires GROQ_API_KEY, GROQ_MODEL (a supporte
 
 ## Grounded AI answers (optional)
 
-`/api/answer` lets Groq write a plain-language answer from the full text of the BNS sections that local retrieval returns. It is off unless `GROQ_API_KEY` and `NYAYA_ACCESS_CODE` (at least 20 characters) are set as server-only variables; rebuild after setting them. `GROQ_MODEL` is optional and defaults to `llama-3.1-8b-instant`. The topic matcher still also requires `GROQ_MODEL`.
+`/api/answer` lets Groq write a plain-language answer from the full text of the BNS sections that local retrieval returns. It is off unless `GROQ_API_KEY` and `NYAYA_ACCESS_CODE` (at least 20 characters) are set as server-only variables; rebuild after setting them. `GROQ_MODEL` is optional and defaults to `openai/gpt-oss-20b`. The topic matcher still also requires `GROQ_MODEL`.
 
 Flow:
 

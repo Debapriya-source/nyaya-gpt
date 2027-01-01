@@ -80,7 +80,7 @@ export async function POST(request) {
     Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
   const fallback = (status) => reply({ mode: "fallback" }, status);
   const { GROQ_API_KEY, NYAYA_ACCESS_CODE } = process.env;
-  const model = process.env.GROQ_MODEL || "llama-3.1-8b-instant";
+  const model = process.env.GROQ_MODEL || "openai/gpt-oss-20b";
   if (!GROQ_API_KEY || !NYAYA_ACCESS_CODE || NYAYA_ACCESS_CODE.length < 20)
     return fallback(503);
   if (request.headers.get("authorization") !== "Bearer " + NYAYA_ACCESS_CODE)

@@ -71,7 +71,7 @@ test("answers from retrieved sections and drops citations that were not retrieve
     assert.match(data.citations[0].url, /#303$/);
     assert.match(data.citations[0].excerpt, /^303\. \(1\) Whoever, intending to take dishonestly/);
     assert.equal(sent.url, "https://api.groq.com/openai/v1/chat/completions");
-    assert.equal(sent.body.model, "llama-3.1-8b-instant");
+    assert.equal(sent.body.model, "openai/gpt-oss-20b");
     assert.ok(sent.body.temperature <= 0.3);
     assert.match(sent.body.messages[0].content, /BNS s\.303 \(Theft\)/);
     assert.match(sent.body.messages[0].content, /not legal advice/);
