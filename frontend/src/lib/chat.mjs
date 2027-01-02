@@ -1,4 +1,5 @@
 import { prepare, topics } from "./guide.mjs";
+import { canGenerateTitle } from "./titles.mjs";
 
 export function greeting(q) {
   return /^(?:(?:hi+|hey+|hello|namaste|नमस्ते|good (?:morning|afternoon|evening))(?:\s+(?:there|nyaya(?:gpt)?))?|👋)[\s.!?,🙏👋]*$/iu.test(
@@ -31,9 +32,21 @@ export function appendTurn(previous, turn, id) {
     key: first.key,
     question: first.question,
     title:
-      previous?.renamed || previous?.scheme
+      previous &&
+      (previous.scheme ||
+        !canGenerateTitle(previous) ||
+        (previous.title_source === "auto" && previous.title_generated))
         ? previous.title
         : name || topics[first.key][0],
+    ...(!previous
+      ? { title_source: "auto", title_generated: false }
+      : previous.title_source === "user" || (previous.renamed && !previous.scheme)
+        ? { title_source: "user" }
+        : canGenerateTitle(previous)
+          ? { title_source: "auto" }
+          : previous.scheme
+            ? {}
+            : { title_source: "user" }),
     ...(upgrade && !previous.checks.some(Boolean) && !previous.prep
       ? { steps: base.steps, checks: base.checks }
       : {}),

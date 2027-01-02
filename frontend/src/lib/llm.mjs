@@ -26,7 +26,7 @@ function redactDeep(value) {
 }
 
 // Non-streaming JSON-mode completion using the same provider and model settings.
-export async function jsonChat({ system, data, signal, config = llmConfig(), maxTokens = 1200 }) {
+export async function jsonChat({ system, data, signal, config = llmConfig(), maxTokens = 1200, titleMode = null }) {
   const body = {
     model: config.model,
     temperature: 0.2,
@@ -55,6 +55,17 @@ export async function jsonChat({ system, data, signal, config = llmConfig(), max
         },
       },
     };
+  }
+  if (config.groq && /gpt-oss/.test(config.model) && titleMode) {
+    const schema = body.response_format.json_schema.schema;
+    if (titleMode === "only") {
+      schema.properties = { title: { type: "string" } };
+      schema.required = ["title"];
+      body.response_format.json_schema.name = "matter_title";
+    } else {
+      schema.properties.title = { type: "string" };
+      schema.required.push("title");
+    }
   }
   // GPT-OSS does not support reasoning_format; the final answer is read from content only.
   if (config.groq && /gpt-oss/.test(config.model)) body.reasoning_effort = "low";

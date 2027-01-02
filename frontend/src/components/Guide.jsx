@@ -17,6 +17,12 @@ import {
 } from "../lib/prepare.mjs";
 import FeedbackDialog, { FeedbackButton } from "./Feedback";
 import { historyFromTurns, fitAnswerPayload } from "../lib/memory.mjs";
+import {
+  applyAutomaticTitle,
+  needsAutomaticTitle,
+  titleConversation,
+  titleTurns,
+} from "../lib/titles.mjs";
 import { SCHEME_QUESTIONS, schemeChatRecord } from "../lib/scheme-chat.mjs";
 import {
   retrieve,
@@ -471,6 +477,7 @@ export default function Guide({
   const seq = useRef(0);
   const recordsRef = useRef(initial);
   const prepJobs = useRef(new Map());
+  const titleJobs = useRef(new Map());
   const [preparing, setPreparing] = useState([]);
 
   function commit(next) {
@@ -493,11 +500,23 @@ export default function Guide({
     commit(next);
     persist(next, changed);
   }
-  async function generatePreparation(record) {
+  async function generatePreparation(record, { refreshTitle = false } = {}) {
     const k = record.id;
     const currentRecord = recordsRef.current.find((r) => r.id === k) || record;
     cancelPreparation(k);
     const payload = preparationPayload(currentRecord);
+    const wantsTitle =
+      needsAutomaticTitle(currentRecord, { refresh: refreshTitle }) && !titleJobs.current.has(k);
+    const titleCount = titleTurns(currentRecord).length;
+    if (wantsTitle) {
+      payload.includeTitle = true;
+      payload.titleConversation = titleConversation(currentRecord);
+      const size = () => new TextEncoder().encode(JSON.stringify(payload)).byteLength;
+      while (size() > 24000 && payload.turns.length > 1) payload.turns.shift();
+      while (size() > 24000 && payload.removed.length) payload.removed.shift();
+      while (size() > 24000 && payload.existing.length) payload.existing.shift();
+      while (size() > 24000 && payload.titleConversation.length > 1) payload.titleConversation.pop();
+    }
     if (!payload.turns.length) {
       updateRecord(k, fallbackPreparation);
       return;
@@ -506,6 +525,7 @@ export default function Guide({
     prepJobs.current.set(k, controller);
     setPreparing((list) => (list.includes(k) ? list : [...list, k]));
     let data = null;
+    let generatedTitle = null;
     try {
       const res = await fetch("/api/prepare", {
         method: "POST",
@@ -521,13 +541,75 @@ export default function Guide({
       if (res.ok) {
         const body = await res.json();
         if (!body.fallback) data = body;
+        if (wantsTitle && typeof body.title === "string") generatedTitle = body.title;
       }
     } catch {}
     if (prepJobs.current.get(k) !== controller) return;
     prepJobs.current.delete(k);
     setPreparing((list) => list.filter((x) => x !== k));
-    updateRecord(k, (r) => (data ? mergePreparation(r, data) : fallbackPreparation(r)));
+    updateRecord(k, (r) => {
+      const prepared = data ? mergePreparation(r, data) : fallbackPreparation(r);
+      return generatedTitle ? applyAutomaticTitle(prepared, generatedTitle, titleCount) : prepared;
+    });
   }
+
+  // Existing matters with the original question as their title are backfilled
+  // one at a time, without changing their checklists or notes.
+  useEffect(() => {
+    if (!answers) return;
+    const jobs = titleJobs.current;
+    let stopped = false;
+    const initialIds = recordsRef.current
+      .filter((r) => needsAutomaticTitle(r))
+      .map((r) => r.id);
+    const timer = setTimeout(async () => {
+      for (const k of initialIds) {
+        if (stopped) break;
+        const record = recordsRef.current.find((r) => r.id === k);
+        if (!record || !needsAutomaticTitle(record) || prepJobs.current.has(k) || jobs.has(k)) continue;
+        const conversation = titleConversation(record);
+        if (!conversation.length) continue;
+        const controller = new AbortController();
+        jobs.set(k, controller);
+        try {
+          const res = await fetch("/api/prepare", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...(code.trim() ? { Authorization: "Bearer " + code.trim() } : {}),
+            },
+            body: JSON.stringify({
+              key: record.key || "other",
+              turns: conversation,
+              titleOnly: true,
+            }),
+            signal: AbortSignal.any
+              ? AbortSignal.any([controller.signal, AbortSignal.timeout(18000)])
+              : controller.signal,
+          });
+          if (res.status === 429) break;
+          if (res.ok) {
+            const body = await res.json();
+            if (!stopped && !controller.signal.aborted && typeof body.title === "string") {
+              updateRecord(k, (r) => applyAutomaticTitle(r, body.title, titleTurns(record).length));
+            }
+          }
+        } catch {
+          // Keep the existing title; the next turn or next load tries again.
+        } finally {
+          if (jobs.get(k) === controller) jobs.delete(k);
+        }
+      }
+    }, 0);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      for (const controller of jobs.values()) controller.abort();
+      jobs.clear();
+    };
+    // Run once when this account's saved matters are loaded.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     const jobs = prepJobs.current;
     return () => {
@@ -592,6 +674,8 @@ export default function Guide({
   }
   function remove(target) {
     cancelPreparation(target);
+    titleJobs.current.get(target)?.abort();
+    titleJobs.current.delete(target);
     const next = recordsRef.current.filter((r) => r.id !== target);
     commit(next);
     persist(next, null, target);
@@ -601,6 +685,8 @@ export default function Guide({
   function clearSession() {
     seq.current++;
     for (const k of [...prepJobs.current.keys()]) cancelPreparation(k);
+    for (const controller of titleJobs.current.values()) controller.abort();
+    titleJobs.current.clear();
     commit([]);
     persist([]);
     access("");
@@ -627,7 +713,7 @@ export default function Guide({
     } else if (options.skipPreparation) {
       updateRecord(k, fallbackPreparation);
     } else {
-      void generatePreparation(record);
+      void generatePreparation(record, { refreshTitle: true });
     }
   }
   async function ask(value) {
@@ -1452,6 +1538,7 @@ export default function Guide({
                       ...found,
                       title: title.slice(0, 100),
                       renamed: true,
+                      title_source: "user",
                     }));
                 } else if (dialog.kind === "delete") remove(dialog.id);
                 else clearSession();
