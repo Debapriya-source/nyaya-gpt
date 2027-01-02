@@ -29,9 +29,11 @@ jobs:
         working-directory: frontend
         run: npm test
       - name: Commit updated catalog if changed
+        id: commit
         run: |
           if git diff --quiet frontend/src/lib/schemes_catalog.json; then
             echo "No catalog changes."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git config user.name "github-actions[bot]"
@@ -39,3 +41,21 @@ jobs:
           git add frontend/src/lib/schemes_catalog.json
           git commit -m "chore(schemes): weekly myScheme catalog refresh"
           git push origin HEAD:v3
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - name: Deploy updated catalog to Vercel production
+        if: steps.commit.outputs.changed == 'true' && env.VERCEL_TOKEN != ''
+        working-directory: frontend
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID || 'team_7r7GtFxmpl1GPaEzGN3kyZ92' }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID || 'prj_BXwS0ZSV01loDXsS7uZC2ZGBzhwR' }}
+        run: |
+          npx --yes vercel@latest pull --yes --environment=production --token="$VERCEL_TOKEN"
+          npx --yes vercel@latest build --prod --token="$VERCEL_TOKEN"
+          npx --yes vercel@latest deploy --prebuilt --prod --yes --token="$VERCEL_TOKEN"
+      - name: Notice if VERCEL_TOKEN is not configured
+        if: steps.commit.outputs.changed == 'true' && env.VERCEL_TOKEN == ''
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          echo "::notice::Catalog committed to v3, but VERCEL_TOKEN secret is not set so production was not auto-deployed."

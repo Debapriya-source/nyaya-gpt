@@ -97,7 +97,7 @@ const NOT_NAMES = new Set(
   ).split(/\s+/),
 );
 
-const HONORIFIC = "(?:Mr|Mrs|Ms|Miss|Mx|Shri|Sri|Smt|Shrimati|Sushri|Kumari|Km|Dr|Adv|Md|Mohd)\\.?";
+const HONORIFIC = "(?:Mr|Mrs|Ms|Miss|Mx|Shri|Sri|Smt|Shrimati|Sushri|Kumari|Km|Dr|Adv|Advocate|Md|Mohd)\\.?";
 
 
 // Business, product and website names are context, not personal identifiers.
@@ -125,6 +125,89 @@ const EXTRA_NOT_NAMES =
   "product trademark existing free blocked spam harsh false true serious urgent genuine fake " +
   "acceptable unacceptable possible impossible difficult easy hard";
 for (const w of EXTRA_NOT_NAMES.split(/\s+/)) NOT_NAMES.add(w);
+for (const w of "है हैं हूँ हूं था थी थे ने को से में का की के और या पर कि मैं मेरा मेरी मेरे आप वह यह इस उस हम तुम नहीं जी".split(/\s+/)) NOT_NAMES.add(w);
+
+
+// Phase-two name detection: curated common Indian first names & surnames (English + Devanagari)
+// paired with strong false-positive guards so acts, courts, places, companies and brands stay intact.
+const INDIAN_FIRST_NAMES = new Set(
+  (
+    "aarav aditya akash amit ananya anil anjali ankita ankur arjun arun ashish ashok ayush " +
+    "bhavna chandan debapriya deepak devika divya gaurav geeta harsh harish hemant " +
+    "jyoti kamal kapil kavita kiran komal krishna kunal lakshmi lalit madhav mamta manish " +
+    "manoj meena meera mohan mohit mukesh narendra naveen neelam neha nikhil nilesh " +
+    "nisha nitin pankaj parul pooja pradeep prakash pranav prashant pratibha praveen " +
+    "preeti priya priyanka radha raghav rahul rajeev rajesh rajiv rakesh ramesh rashmi " +
+    "ravi reena rekha rishabh ritu rohan rohit rupali sachin sagar sandeep sangeeta " +
+    "sanjay sanjeev santosh sapna sarita saurabh seema shailesh shankar shashi shikha " +
+    "shilpa shivam shreya shubham shweta siddharth sneha sonal sonia sourav subham " +
+    "sudhir sujata suman sunil sunita suraj suresh sushma swapnil swati tanvi tarun " +
+    "tushar umesh utkarsh vandana varun vijay vikas vikram vinay vineet vinod vipin " +
+    "vishal vivek yash yogesh"
+  ).split(/\s+/),
+);
+
+const INDIAN_SURNAMES = new Set(
+  (
+    "agarwal aggarwal ahmed ahmad ahuja ali ansari arora bajaj banerjee bano bansal " +
+    "begum behera bhardwaj bhatia bhatt bhattacharya biswas bose chakraborty chatterjee " +
+    "chaudhary chauhan chavan chopra choudhary das desai deshmukh dubey dutta dwivedi " +
+    "ghosh gill goswami grewal gupta hegde hussain iyengar iyer jadhav jain joshi " +
+    "kamat kapoor kaur khan khanna krishnan kulkarni kumar mahajan majumdar malhotra " +
+    "malik mandal mathur mazumdar mehta menon mirza mishra mohanty mondal mukherjee " +
+    "naidu nair nayak pandey patel pathak patil patnaik patra pawar pillai prasad " +
+    "qureshi rajput rao rastogi reddy roy sahoo sandhu sarkar saxena sen sengupta " +
+    "sethi shah shaikh sharma sheikh shetty shinde shukla sidhu singh sinha srivastava " +
+    "subramanian thakur tiwari tripathi upadhyay verma yadav"
+  ).split(/\s+/),
+);
+
+const DEVANAGARI_FIRST_NAMES = new Set([
+  "राहुल", "प्रिया", "अमित", "सुरेश", "रमेश", "अंजलि", "रोहित", "सुनीता", "देबप्रिय",
+  "राजेश", "दीपक", "पूजा", "संजय", "कविता", "विकास", "नेहा", "विजय", "मनीष", "अशोक",
+  "राकेश", "सुनील", "अनिल", "मनोज", "पंकज", "विवेक", "संदीप", "निखिल", "अर्जुन",
+  "किरण", "मीरा", "सीमा", "रीता", "गीता", "सीता", "लक्ष्मी", "सौरभ", "गौरव", "वरुण",
+]);
+
+const DEVANAGARI_SURNAMES = new Set([
+  "शर्मा", "वर्मा", "गुप्ता", "अग्रवाल", "पटेल", "शाह", "मेहता", "जोशी", "कुलकर्णी",
+  "पाटिल", "सिंह", "कुमार", "यादव", "मिश्रा", "तिवारी", "पांडे", "दुबे", "शुक्ला",
+  "श्रीवास्तव", "चौधरी", "ठाकुर", "चौहान", "नायर", "मेनन", "अय्यर", "रेड्डी", "राव",
+  "चटर्जी", "बनर्जी", "मुखर्जी", "दास", "घोष", "बोस", "सेन", "दत्ता", "रॉय", "सरकार",
+  "खान", "अहमद", "हुसैन", "अली", "अंसारी", "कौर", "कपूर", "मल्होत्रा", "खन्ना", "चोपड़ा",
+]);
+
+// Words/phrases that must never be mistaken for a person's name.
+const PROTECTED_CONTEXT_AFTER =
+  /^(?:\s+(?:act|acts|code|court|high court|supreme court|bench|judgment|judgement|case|v\.?|vs\.?|versus|road|rd\.?|street|st\.?|marg|nagar|colony|park|chowk|lane|university|college|school|hospital|institute|bank|finance|finserv|allianz|auto|motors|insurance|limited|ltd\.?|pvt\.?|private|inc\.?|corp\.?|corporation|group|enterprises|industries|technologies|solutions|services|foundation|trust|scheme|yojana|prakalpa|mission|ministry|department|commission|board|authority|portal|india|airlines|airways))\b/i;
+
+const PROTECTED_CONTEXT_BEFORE =
+  /\b(?:act|section|article|order|rule|v\.?|vs\.?|versus|air|scc|mahatma|indira|rajiv|jawaharlal|swami|pradhan|mantri|atal|deendayal|shyama|shri ram|lord|saint|st\.?)\s*$/i;
+
+const PROTECTED_BRANDS_PLACES = new Set(
+  (
+    "amazon flipkart swiggy zomato uber ola paytm phonepe google apple meta whatsapp " +
+    "hdfc icici sbi axis kotak tata reliance jio airtel infosys wipro tcs maruti hyundai " +
+    "indigo vistara spicejet irctc lic acko digit myntra meesho nykaa bigbasket blinkit " +
+    "zepto rapido byju unacademy razorpay cred groww zerodha " +
+    "india bharat delhi mumbai kolkata bengaluru bangalore chennai hyderabad pune jaipur " +
+    "lucknow patna bhopal indore surat ahmedabad chandigarh guwahati kochi bhubaneswar " +
+    "ranchi dehradun shimla srinagar noida gurugram gurgaon faridabad ghaziabad thane " +
+    "nagpur nashik vadodara rajkot coimbatore madurai visakhapatnam vijayawada howrah " +
+    "siliguri durgapur asansol bengal punjab gujarat rajasthan maharashtra karnataka " +
+    "kerala odisha assam bihar jharkhand haryana telangana goa sikkim tripura manipur " +
+    "meghalaya mizoram nagaland ladakh puducherry uttarakhand chhattisgarh " +
+    "bharatiya nyaya sanhita nagrik suraksha sakshya adhiniyam constitution consumer " +
+    "kesavananda bharati maneka gandhi vishaka puttaswamy singhal shah bano"
+  ).split(/\s+/),
+);
+
+function normalizeIndianDigits(str) {
+  return str.replace(/[\u0966-\u096F\u09E6-\u09EF]/g, (ch) => {
+    const code = ch.charCodeAt(0);
+    return String(code >= 0x09e6 ? code - 0x09e6 : code - 0x0966);
+  });
+}
 
 function cleanName(word) {
   return word.replace(/[.'-]+$/, "").toLowerCase();
@@ -142,7 +225,8 @@ function isNameWord(word, { capitalised }) {
 function redactNames(text, found) {
   // Strong cues: the following words are a name unless they are stop words.
   const strong =
-    /\b(my name is|my name's|name is|myself|i am called|my (?:husband|wife|father|mother|son|daughter|brother|sister|friend|neighbou?r|boss|landlord|employer|uncle|aunt)(?:'s)?(?: name)?(?: is)?|named)\s+/gi;
+    /\b(my name is|my name's|name is|myself|i am called|my (?:husband|wife|father|mother|son|daughter|brother|sister|friend|neighbou?r|boss|landlord|employer|uncle|aunt)(?:'s)?(?: name)?(?: is)?|mere (?:pati|pita|bhai|dost)|meri (?:patni|maa|behen)|named)\s+/gi;
+  const devStrong = /(?:मेरा नाम|मेरे पति|मेरी पत्नी|मेरे पिता|मेरी माँ|मेरे भाई|मेरे दोस्त|श्री|श्रीमती|सुश्री|डॉ\.?|एडवोकेट)\s+/gu;
   // Weak cue: "I am X" / "I'm X" / "this is X" only when X is capitalised.
   const weak = /\b(I am|I'm|Im|This is|mera naam|amar naam)\s+/g;
   const honor =
@@ -200,6 +284,40 @@ function redactNames(text, found) {
   scan(strong, "strong");
   scan(weak, "weak");
   scan(honor, "honor");
+  scan(devStrong, "strong");
+
+  // Phase-two standalone Indian full-name detection (e.g. "Rahul Sharma", "Meera Nair", "राहुल शर्मा").
+  const pairRe = /\b([A-Z][a-z]{2,18})\s+([A-Z][a-z]{2,18})\b/g;
+  for (const m of text.matchAll(pairRe)) {
+    const start = m.index;
+    const end = start + m[0].length;
+    if (spans.some(([s, e]) => start < e && end > s)) continue;
+    const first = m[1].toLowerCase();
+    const second = m[2].toLowerCase();
+    if (PROTECTED_BRANDS_PLACES.has(first) || PROTECTED_BRANDS_PLACES.has(second)) continue;
+    if (NOT_NAMES.has(first) || NOT_NAMES.has(second)) continue;
+    const isKnownPair =
+      (INDIAN_FIRST_NAMES.has(first) && INDIAN_SURNAMES.has(second)) ||
+      (INDIAN_FIRST_NAMES.has(first) && /^[A-Z][a-z]{2,}$/.test(m[2]) && !OBJECTS.has(second)) ||
+      (INDIAN_SURNAMES.has(second) && /^[A-Z][a-z]{2,}$/.test(m[1]) && !OBJECTS.has(first));
+    if (!isKnownPair) continue;
+    const before = text.slice(Math.max(0, start - 30), start);
+    const after = text.slice(end, end + 35);
+    if (PROTECTED_CONTEXT_BEFORE.test(before) || PROTECTED_CONTEXT_AFTER.test(after)) continue;
+    spans.push([start, end]);
+  }
+
+  // Standalone Devanagari full-name pairs (First + Surname).
+  const devPairRe = /([\u0900-\u097F]{2,20})\s+([\u0900-\u097F]{2,20})/gu;
+  for (const m of text.matchAll(devPairRe)) {
+    const start = m.index;
+    const end = start + m[0].length;
+    if (spans.some(([s, e]) => start < e && end > s)) continue;
+    if (DEVANAGARI_FIRST_NAMES.has(m[1]) && DEVANAGARI_SURNAMES.has(m[2])) {
+      spans.push([start, end]);
+    }
+  }
+
   if (!spans.length) return text;
   spans.sort((a, b) => a[0] - b[0]);
   let out = "";
@@ -330,6 +448,24 @@ export function redactPII(input) {
       const cue = /(?:aadhaa?r|uidai|uid)\s*(?:no\.?|number|card)?\s*[:#-]?\s*$/i.test(before);
       if (grouped || cue || (verhoeffValid(d) && /^[2-9]/.test(d))) return mark("AADHAAR", "[AADHAAR]");
       return null;
+    },
+  );
+
+  // Devanagari and Bengali numeral Aadhaar (12 digits) and Indian phone numbers (10 digits starting 6-9).
+  text = apply(
+    text,
+    /(?<![\u0966-\u096F\u09E6-\u09EF\d])(?:[\u0966-\u096F]{4}[\s-]?[\u0966-\u096F]{4}[\s-]?[\u0966-\u096F]{4}|[\u09E6-\u09EF]{4}[\s-]?[\u09E6-\u09EF]{4}[\s-]?[\u09E6-\u09EF]{4})(?![\u0966-\u096F\u09E6-\u09EF\d])/gu,
+    (m) => {
+      const d = digitsOf(normalizeIndianDigits(m));
+      return d.length === 12 && /^[2-9]/.test(d) ? mark("AADHAAR", "[AADHAAR]") : null;
+    },
+  );
+  text = apply(
+    text,
+    /(?<![\u0966-\u096F\u09E6-\u09EF\d])(?:[\u096C-\u096F][\u0966-\u096F]{2}[\s-]?[\u0966-\u096F]{3}[\s-]?[\u0966-\u096F]{4}|[\u09EC-\u09EF][\u09E6-\u09EF]{2}[\s-]?[\u09E6-\u09EF]{3}[\s-]?[\u09E6-\u09EF]{4})(?![\u0966-\u096F\u09E6-\u09EF\d])/gu,
+    (m) => {
+      const d = digitsOf(normalizeIndianDigits(m));
+      return d.length === 10 && /^[6-9]/.test(d) ? mark("PHONE", "[PHONE]") : null;
     },
   );
 

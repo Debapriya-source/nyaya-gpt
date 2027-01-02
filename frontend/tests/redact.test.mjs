@@ -349,3 +349,32 @@ test("personal identifiers are still hidden alongside business and domain names"
     "example.in copied my site; mail me at [EMAIL] or [PHONE]",
   );
 });
+
+test("phase-two name detection redacts standalone Indian names, Devanagari names and Indian digits", () => {
+  assert.equal(r("Rahul Sharma took my money"), "[NAME] took my money");
+  assert.equal(r("I spoke to Adv. Meera Nair yesterday"), "I spoke to Adv. [NAME] yesterday");
+  assert.equal(r("Please check if Priya Verma can file a case"), "Please check if [NAME] can file a case");
+  assert.equal(r("राहुल शर्मा ने मेरे पैसे ले लिए"), "[NAME] ने मेरे पैसे ले लिए");
+  assert.equal(r("मेरा नाम अमित गुप्ता है"), "मेरा नाम [NAME] है");
+  assert.equal(r("मेरा नंबर ९८७६५४३२१० है"), "मेरा नंबर [PHONE] है");
+  assert.equal(r("আমার নম্বর ৯৮৭৬৫৪৩২১০"), "আমার নম্বর [PHONE]");
+  assert.equal(r("आधार २३४५ ६७८९ ०१२३"), "आधार [AADHAAR]");
+});
+
+test("phase-two name detection preserves acts, courts, places, companies, brands and landmark cases", () => {
+  for (const s of [
+    "Bharatiya Nyaya Sanhita section 303",
+    "Consumer Protection Act 2019",
+    "Supreme Court of India and Calcutta High Court",
+    "I live in West Bengal near New Delhi",
+    "Amazon and Flipkart refused my refund",
+    "Bajaj Allianz and Tata Motors denied my claim",
+    "Indira Gandhi National Widow Pension Scheme",
+    "Pradhan Mantri Kisan Samman Nidhi",
+    "Kesavananda Bharati v. State of Kerala",
+    "Maneka Gandhi judgment on Article 21",
+    "Check myscheme.gov.in and ipindia.gov.in",
+  ]) {
+    assert.equal(r(s), s, s);
+  }
+});
