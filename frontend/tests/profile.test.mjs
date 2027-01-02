@@ -182,3 +182,26 @@ test("settings can edit and clear optional details and log out", async () => {
   await click(view.getByText("Log out"));
   assert.equal(loggedOut, true);
 });
+
+test("password hint is a block below the password input with a small gap", async () => {
+  const { readFileSync } = await import("node:fs");
+  const style = document.createElement("style");
+  style.textContent = readFileSync(new URL("../src/app/globals.css", import.meta.url), "utf8");
+  document.head.appendChild(style);
+  try {
+    const view = render(
+      createElement(P.AuthDialog, { api: { auth: {} }, mode: "signup", setMode() {}, google: false, onClose() {} }),
+    );
+    const input = view.container.querySelector("input[name=password]");
+    const hint = view.container.querySelector("#passwordHint");
+    assert.equal(input.nextElementSibling, hint);
+    assert.equal(input.getAttribute("aria-describedby"), hint.id);
+    const computed = dom.window.getComputedStyle(hint);
+    assert.equal(computed.display, "block");
+    assert.ok(parseFloat(computed.marginTop) >= 4 && parseFloat(computed.marginTop) <= 8);
+    assert.equal(parseFloat(computed.paddingTop || "0"), 0);
+    assert.equal(parseFloat(computed.paddingBottom || "0"), 0);
+  } finally {
+    style.remove();
+  }
+});

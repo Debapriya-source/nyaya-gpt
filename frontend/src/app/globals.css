@@ -899,3 +899,16 @@ button:disabled {
   .c header .originNote {display:none}
   .c header {gap:8px}
 }
+
+/* Field hints are plain block text, not the padded inline .subtle box. */
+.authDialog label > input + .subtle,
+.authDialog label > select + .subtle {
+  display: block;
+  margin: 6px 0 0;
+  padding: 0;
+  background: none;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
