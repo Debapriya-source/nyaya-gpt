@@ -71,7 +71,7 @@ function redactDeep(value) {
 }
 
 // Non-streaming JSON-mode completion using the same provider and model settings.
-async function singleJsonChat({ system, data, signal, config = llmConfig(), maxTokens = 1200, titleMode = null }) {
+async function singleJsonChat({ system, data, signal, config = llmConfig(), maxTokens = 1200, titleMode = null, jsonSchema = null }) {
   const body = {
     model: config.model,
     temperature: 0.2,
@@ -83,7 +83,9 @@ async function singleJsonChat({ system, data, signal, config = llmConfig(), maxT
       { role: "user", content: JSON.stringify(redactDeep(data)) },
     ],
   };
-  if (config.groq && /gpt-oss/.test(config.model)) {
+  if (config.groq && /gpt-oss/.test(config.model) && jsonSchema) {
+    body.response_format = { type: "json_schema", json_schema: jsonSchema };
+  } else if (config.groq && /gpt-oss/.test(config.model)) {
     body.response_format = {
       type: "json_schema",
       json_schema: {

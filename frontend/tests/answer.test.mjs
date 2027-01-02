@@ -111,15 +111,14 @@ test("streams reasoning and tokens, then filters citations in done", async () =>
   }
 });
 
-test("falls back to retrieved provisions when the model cites none of them", async () => {
+test("hides citations when the model cites none of the retrieved provisions", async () => {
   const original = globalThis.fetch;
   globalThis.fetch = async () => sse([delta({ content: "Cheating involves deceiving someone." })]);
   try {
     const out = await events(await POST(post({ question: "cheating" })));
     const done = out.at(-1);
     assert.equal(done.type, "done");
-    assert.ok(done.citations.length > 0);
-    assert.ok(done.citations.every((c) => /^(BNS|BNSS|BSA|CONST):/.test(c.id)));
+    assert.deepEqual(done.citations, []);
   } finally {
     globalThis.fetch = original;
   }

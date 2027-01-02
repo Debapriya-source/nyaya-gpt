@@ -371,9 +371,11 @@ function Turn({ r, onAskScheme, onSeeSchemes, disabled }) {
         <>
           <Thinking text={r.generated.reasoning} ms={r.generated.reasoningMs} />
           <p className="small subtle aiLabel">
-{r.generated.schemeMatches?.kind === "direct"
-              ? "AI-generated — verify before relying on it"
-              : "AI-generated from legal text — verify before relying on it"}
+{r.generated.generalGuidance
+              ? "General guidance — verify with official sources or legal aid"
+              : r.generated.schemeMatches?.kind === "direct"
+                ? "AI-generated — verify before relying on it"
+                : "AI-generated from legal text — verify before relying on it"}
           </p>
           <div className="generated">
             <Markdown text={stripDisclaimer(r.generated.answer)} />
@@ -980,6 +982,7 @@ export default function Guide({
               reasoning: live.reasoning,
               reasoningMs: live.reasoningMs,
               ...((finished.redacted || live.redacted) && { redacted: true }),
+              ...(finished.generalGuidance ? { generalGuidance: true } : {}),
               ...(schemeMatches ? { schemeMatches } : {}),
             };
           }

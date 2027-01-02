@@ -16,7 +16,14 @@ import {
   formatRecordCiteLabel,
   extractCitedIds,
 } from "../../../lib/law-fts.mjs";
-import { searchRemoteLaws } from "../../../lib/law-fts.mjs";
+import { searchRemoteLaws, reciprocalRankFusion } from "../../../lib/law-fts.mjs";
+import {
+  detectLanguage,
+  languageInstruction,
+  rewriteQuestion,
+  filterRelevantRecords,
+  dropNicheMismatches,
+} from "../../../lib/query-rewrite.mjs";
 import { isConsumerDeliveryDispute } from "../../../lib/consumer-delivery.mjs";
 import {
   retryingChat,
@@ -222,7 +229,7 @@ function formatSourceBlock(r) {
   );
 }
 
-async function retrieveAllSources(queryText, memory, ip, allowSchemes = false) {
+async function retrieveAllSources(queryText, memory, ip, allowSchemes = false, { config = null, signal = null } = {}) {
   let effectiveQuery = queryText;
   let local = searchLaws(effectiveQuery, 4);
   if (memory.length && local.mode !== "answer" && local.reason !== "schemes") {
@@ -247,6 +254,76 @@ async function retrieveAllSources(queryText, memory, ip, allowSchemes = false) {
   if (local.mode === "refuse" && ["danger", "fraud", "schemes", "not-found"].includes(local.reason) &&
       !(allowSchemes && local.reason === "schemes")) {
     return { refuse: local.reason, records: [], note: local.note, weak: false };
+  }
+
+  const preLocalRanked = local.exact
+    ? local.ids.map((id) => ({ id, score: 100 }))
+    : rank(effectiveQuery, 4);
+  const preLocalTopScore = preLocalRanked[0]?.score || 0;
+  const preExplicitAct = parseActSectionQuery(effectiveQuery);
+  const isNonEnglish = detectLanguage(effectiveQuery) !== "English";
+  const isFastConsumer =
+    !isNonEnglish &&
+    (isConsumerDeliveryDispute(queryText) ||
+      (memory.length > 0 &&
+        looksLikeFollowUp(queryText) &&
+        isConsumerDeliveryDispute(memory.at(-1).question))) &&
+    !local.exact &&
+    !preExplicitAct &&
+    !/\b(customs|import(?:ed|ing|s)?|export(?:ed|ing|s)?)\b/i.test(queryText);
+  const skipRewrite =
+    !config ||
+    process.env.NYAYA_DISABLE_REWRITE === "1" ||
+    isFastConsumer ||
+    Boolean(local.exact) ||
+    Boolean(preExplicitAct) ||
+    (!isNonEnglish && preLocalTopScore >= 25);
+
+  let rewrite = null;
+  if (!skipRewrite) {
+    rewrite = await rewriteQuestion(effectiveQuery, { history: memory, config, signal });
+  }
+
+  if (rewrite && rewrite.queries.length) {
+    const searchQueries = rewrite.queries.slice(0, 4).map((q) => redactPII(q).text);
+    const hybridResults = await Promise.all(
+      searchQueries.map((q) => searchHybridLaws(q, { limit: 6, hydrateLocal: getRecord })),
+    );
+    const localLists = searchQueries.slice(0, 2).map((q) => ({
+      records: rank(q, 3).map((r) => getRecord(r.id)).filter(Boolean),
+      weight: 0.9,
+    }));
+    const rankedLists = [
+      ...hybridResults.map((hr, idx) => ({ records: hr.records || [], weight: idx === 0 ? 1.2 : 1.0 })),
+      ...localLists,
+    ];
+    const fused = reciprocalRankFusion(rankedLists, {
+      limit: 12,
+      wantsDefinition: /\b(defin(e|ed|ition|itions)|meaning of|what does .* mean)\b/i.test(effectiveQuery),
+    });
+    const filtered = filterRelevantRecords(fused, rewrite, effectiveQuery, { limit: 5 });
+    let records = [...filtered.records];
+    const webQuery = searchQueries[0] || redactPII(effectiveQuery).text;
+    const searched =
+      filtered.thin ||
+      rewrite.needsWeb ||
+      needsOfficialGuidance(webQuery, records);
+    if (searched) {
+      const web = await searchGovWeb(webQuery, { fetchPages: true, ip });
+      if (web.results.length) {
+        records = [...web.results.slice(0, 3), ...records.slice(0, 3)].slice(0, 5);
+      }
+    }
+    return {
+      refuse: null,
+      records,
+      note: local.note,
+      weak: filtered.thin,
+      searched,
+      effectiveQuery,
+      rewrite,
+      generalGuidance: records.length === 0,
+    };
   }
 
   const consumerDispute =
@@ -332,11 +409,21 @@ async function retrieveAllSources(queryText, memory, ip, allowSchemes = false) {
     }
   }
 
-  if (!records.length) {
-    return { refuse: local.reason || "none", records: [], note: local.note, weak: true };
+  const cleanRecords = dropNicheMismatches(records, effectiveQuery);
+  if (!cleanRecords.length) {
+    return {
+      refuse: null,
+      records: [],
+      note: local.note,
+      weak: true,
+      searched,
+      effectiveQuery,
+      rewrite: null,
+      generalGuidance: true,
+    };
   }
 
-  return { refuse: null, records, note: local.note, weak: merged.weak, searched, effectiveQuery };
+  return { refuse: null, records: cleanRecords, note: local.note, weak: merged.weak, searched, effectiveQuery, rewrite: null, generalGuidance: false };
 }
 
 
@@ -583,7 +670,7 @@ async function answer(request) {
   const schemeOnly = hasSchemes && finder.kind === "direct" && !mixedLegal;
   let found = schemeOnly
     ? { refuse: null, records: [], note: null, weak: false }
-    : await retrieveAllSources(question, memory, ip, hasSchemes);
+    : await retrieveAllSources(question, memory, ip, hasSchemes, { config, signal: request.signal });
   if (hasSchemes) {
     if (["danger", "fraud"].includes(found.refuse))
       return ndjson([{ type: "refuse", reason: found.refuse, ...(found.refuse === "danger" ? schemeEvent : {}) }]);
@@ -591,8 +678,18 @@ async function answer(request) {
     found = { ...found, refuse: null, records: legal };
   }
   if (found.refuse) return ndjson([{ type: "refuse", reason: found.refuse }]);
+  if (!hasSchemes && !schemeRequest && found.rewrite?.isScheme) {
+    const profile = userToken ? await loadFinderProfile(userToken) : {};
+    const englishQuery = [...(found.rewrite.queries || []), question].join(" ");
+    const extraFinder = findSchemeMatches(englishQuery, { profile, memory });
+    if (extraFinder?.schemes?.length) {
+      finder = extraFinder;
+    }
+  }
+  const finalHasSchemes = Boolean(finder?.schemes?.length);
+  const finalSchemeEvent = finalHasSchemes ? { schemeMatches: finder } : {};
   const records = found.records;
-  if (!records.length && !hasSchemes) return ndjson([{ type: "refuse", reason: "none" }]);
+  const generalGuidance = Boolean(found.generalGuidance && !finalHasSchemes && !records.length);
 
   const byId = new Map(records.map((r) => [r.id, r]));
   const buildSources = (list) => {
@@ -607,7 +704,7 @@ async function answer(request) {
     return sourceBlocks.join("\n\n");
   };
   const sources = buildSources(records);
-  const canSignal = !hasSchemes && !found.searched && govSearchConfig().enabled;
+  const canSignal = !finalHasSchemes && !found.rewrite && !found.searched && !generalGuidance && govSearchConfig().enabled;
 
   const redactedTypes = new Set();
   const redact = (text) => {
@@ -628,9 +725,13 @@ async function answer(request) {
         (records.some((r) => r.act === "Consumer Protection Act, 2019")
           ? " For consumer matters, do not refer to intellectual property offices or portals. Do not name any website or procedure that is not supported by the supplied texts."
           : "") +
-        (hasSchemes ? schemeFinderContext(finder) : "") +
+        languageInstruction(found.rewrite?.language || detectLanguage(question)) +
+        (generalGuidance
+          ? " No specific statutory section was matched in the database for this question. Provide practical general guidance in plain language, clearly stating at the start that this is general guidance rather than a cited statutory provision. Do not invent section numbers, case citations, or URLs. Suggest checking official government portals or calling NALSA 15100 for free legal aid."
+          : "") +
+        (finalHasSchemes ? schemeFinderContext(finder) : "") +
         "\n\nTexts:\n" +
-        sources,
+        (sources || "(No specific statutory excerpts matched; provide general guidance without inventing citations.)"),
     },
     ...historyMessages(contextualHistory, redact),
     {
@@ -657,7 +758,8 @@ async function answer(request) {
       const send = (event) => controller.enqueue(encoder.encode(line(event)));
       send({
         type: "meta",
-        ...schemeEvent,
+        ...finalSchemeEvent,
+        ...(generalGuidance ? { generalGuidance: true } : {}),
         citations: records.map((r) => citation(r)),
         showReasoning: config.showReasoning,
         ...(found.note && found.note !== "unmapped-ipc" ? { note: found.note } : {}),
@@ -800,12 +902,12 @@ async function answer(request) {
           logAnswerIssue("generation", "empty_answer");
           send({ type: "fallback" });
         } else {
-          // Keep only citations to provisions/sources that were actually retrieved and sent.
-          let keepIds = [...new Set(citedIds(answer, records))].filter((id) => byId.has(id));
-          if (!keepIds.length) keepIds = records.map((r) => r.id);
+          // Keep only citations to provisions/sources that the answer actually cited.
+          const keepIds = [...new Set(citedIds(answer, records))].filter((id) => byId.has(id));
           send({
             type: "done",
-            ...schemeEvent,
+            ...finalSchemeEvent,
+            ...(generalGuidance ? { generalGuidance: true } : {}),
             answer: answer.slice(0, 4000),
             citations: keepIds.map((id) => citation(byId.get(id))),
             reasoningMs: reasoning ? (firstToken || Date.now()) - started : 0,
