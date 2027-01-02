@@ -1321,3 +1321,97 @@ button:disabled {
 .c .action:hover, .c .send:hover { background: var(--accent-hover); color: #fff; text-decoration: none; }
 .chatbar .clearChat { color: var(--muted); font-size: 13px; }
 .chatbar .clearChat:hover { color: var(--accent); }
+
+/* Photo attachment in composer */
+.composerLeft { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.photoBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.photoBtn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.photoBtn:disabled { opacity: 0.5; cursor: not-allowed; }
+.photoChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border-radius: 12px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  max-width: 100%;
+}
+.photoThumb { width: 40px; height: 40px; object-fit: cover; border-radius: 8px; flex-shrink: 0; }
+.photoName { font-size: 0.84rem; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
+.photoTag {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+.dialogBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(15, 23, 42, 0.52);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.dialogCard {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 20px;
+  max-width: 420px;
+  width: 100%;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.22);
+}
+.dialogCard h3 { margin: 0 0 10px; font-size: 1.08rem; }
+.dialogCard p { margin: 0 0 12px; line-height: 1.5; }
+
+/* Settings: What NyayaGPT remembers */
+.memorySection { margin: 14px 0; }
+.memoryHeader { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.memoryHeader h3 { margin: 0; font-size: 1rem; }
+.memoryToggle { display: flex; flex-direction: row; align-items: flex-start; gap: 8px; font-size: 0.9rem; margin-bottom: 10px; cursor: pointer; }
+.memoryToggle input { width: auto; margin-top: 3px; accent-color: var(--accent); }
+.memoryList { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 8px; max-height: 220px; overflow-y: auto; }
+.memoryItem {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  font-size: 0.88rem;
+}
+.memoryBadge {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: capitalize;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent-border);
+}

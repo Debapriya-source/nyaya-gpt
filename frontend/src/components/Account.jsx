@@ -103,6 +103,7 @@ export default function Account({ cloud, answers }) {
   const [session, set] = useState(null),
     [error, report] = useState("");
   const [profile, setProfile] = useState(null);
+  const [memories, setMemories] = useState([]);
   const [authMode, setAuthMode] = useState(null); // "signup" | "signin" | "forgot" | "sent"
   const [welcome, setWelcome] = useState(false);
   const [settings, setSettings] = useState(false);
@@ -154,7 +155,7 @@ export default function Account({ cloud, answers }) {
   useEffect(() => {
     let live = true;
     if (!userId || !session?.api) {
-      Promise.resolve().then(() => live && setProfile(null));
+      Promise.resolve().then(() => { if (live) { setProfile(null); setMemories([]); } });
       return;
     }
     const api = session.api;
@@ -176,8 +177,18 @@ export default function Account({ cloud, answers }) {
           ({ data } = await api.from("profiles").select("*").eq("id", userId).maybeSingle());
         }
         if (live) setProfile(data || null);
+        const { data: memRows } = await api
+          .from("user_memory")
+          .select("id,category,content,updated_at")
+          .eq("user_id", userId)
+          .order("updated_at", { ascending: false })
+          .limit(30);
+        if (live) setMemories(Array.isArray(memRows) ? memRows : []);
       } catch {
-        if (live) setProfile(null);
+        if (live) {
+          setProfile(null);
+          setMemories([]);
+        }
       }
     })();
     return () => {
@@ -295,6 +306,39 @@ export default function Account({ cloud, answers }) {
     );
     setProfile(data || { ...(profile || {}), ...patch });
   }
+  async function addMemories(items) {
+    if (!user || !api || !Array.isArray(items) || !items.length) return;
+    if (profile?.memory_enabled === false) return;
+    const existing = new Set(memories.map((m) => (m.category + ":" + m.content).toLowerCase()));
+    const fresh = items.filter((i) => i?.content && !existing.has((i.category + ":" + i.content).toLowerCase()));
+    if (!fresh.length) return;
+    const cap = Math.max(0, 25 - memories.length);
+    const toInsert = fresh.slice(0, cap).map((i) => ({
+      user_id: user.id,
+      category: i.category || "context",
+      content: String(i.content).slice(0, 220),
+    }));
+    if (!toInsert.length) return;
+    try {
+      const { data } = await api.from("user_memory").insert(toInsert).select("id,category,content,updated_at");
+      if (Array.isArray(data) && data.length) {
+        setMemories((prev) => [...data, ...prev].slice(0, 30));
+      }
+    } catch {}
+  }
+  async function deleteMemory(id) {
+    if (!user || !api || !id) return;
+    await checked(api.from("user_memory").delete().eq("id", id).eq("user_id", user.id));
+    setMemories((prev) => prev.filter((m) => m.id !== id));
+  }
+  async function clearMemories() {
+    if (!user || !api) return;
+    await checked(api.from("user_memory").delete().eq("user_id", user.id));
+    setMemories([]);
+  }
+  async function toggleMemory(enabled) {
+    await saveProfile({ memory_enabled: Boolean(enabled) });
+  }
   const signOutNow = () => signOut(session.api.auth);
   async function deleteMyAccount() {
     if (!user || !api) throw new Error("Not signed in");
@@ -372,6 +416,7 @@ export default function Account({ cloud, answers }) {
           : undefined
       }
       profileHint={user ? profile : null}
+      onAddMemories={user && profile?.memory_enabled !== false ? addMemories : undefined}
       error={error}
     />
     {!user && welcome && !authMode && (
@@ -403,6 +448,11 @@ export default function Account({ cloud, answers }) {
       <Settings
         profile={profile}
         user={user}
+        memories={memories}
+        memoryEnabled={profile?.memory_enabled !== false}
+        onToggleMemory={toggleMemory}
+        onDeleteMemory={deleteMemory}
+        onClearMemories={clearMemories}
         onSave={saveProfile}
         onLogout={signOutNow}
         onDeleteAccount={() => {

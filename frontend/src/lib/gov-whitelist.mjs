@@ -20,6 +20,8 @@ export const GOV_WHITELIST_DOMAINS = Object.freeze([
   "mha.gov.in",
   "ncrb.gov.in",
   "rbi.org.in",
+  "irdai.gov.in",
+  "policyholder.gov.in",
   "sebi.gov.in",
   "mca.gov.in",
   "incometax.gov.in",

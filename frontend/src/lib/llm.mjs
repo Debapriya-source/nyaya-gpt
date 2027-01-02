@@ -71,7 +71,7 @@ function redactDeep(value) {
 }
 
 // Non-streaming JSON-mode completion using the same provider and model settings.
-async function singleJsonChat({ system, data, signal, config = llmConfig(), maxTokens = 1200, titleMode = null, jsonSchema = null }) {
+async function singleJsonChat({ system, data, signal, config = llmConfig(), maxTokens = 1200, titleMode = null, jsonSchema = null, includeMemory = false }) {
   const body = {
     model: config.model,
     temperature: 0.2,
@@ -102,6 +102,22 @@ async function singleJsonChat({ system, data, signal, config = llmConfig(), maxT
         },
       },
     };
+  }
+  if (config.groq && /gpt-oss/.test(config.model) && includeMemory && !jsonSchema) {
+    const schema = body.response_format.json_schema.schema;
+    schema.properties.memories = {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          category: { type: "string" },
+          content: { type: "string" },
+        },
+        required: ["category", "content"],
+        additionalProperties: false,
+      },
+    };
+    schema.required = [...new Set([...schema.required, "memories"])];
   }
   if (config.groq && /gpt-oss/.test(config.model) && titleMode) {
     const schema = body.response_format.json_schema.schema;

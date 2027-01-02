@@ -5,6 +5,7 @@ import { retrieve } from "../../../lib/retrieve.mjs";
 import { prepare, topics } from "../../../lib/guide.mjs";
 import { validateTitle } from "../../../lib/titles.mjs";
 import { MAX_PREPARE_BODY, validatePreparation } from "../../../lib/prepare.mjs";
+import { validateMemoryFacts } from "../../../lib/user-memory.mjs";
 
 export const maxDuration = 30;
 
@@ -153,6 +154,7 @@ export async function POST(request) {
 
   const onlyTitle = payload.titleOnly === true;
   const includeTitle = onlyTitle || payload.includeTitle === true;
+  const extractMemory = payload.extractMemory === true;
   const titleInstruction =
     " Also write a short descriptive title of 3 to 6 words in plain English that summarises the main subject of the conversation. " +
     "Use a neutral phrase such as \"Missing item from Amazon order\". Do not copy the beginning of the user's question. " +
@@ -205,17 +207,20 @@ export async function POST(request) {
     const started = Date.now();
     let result = null;
     let title = null;
+    let memories = [];
     let lastError = null;
     for (let attempt = 0; attempt < 2 && !result; attempt++) {
       if (attempt && Date.now() - started > 10000) break;
       try {
         const output = await jsonChat({
           titleMode: includeTitle ? "include" : null,
-          system: SYSTEM + (includeTitle ? ' Include a "title" string in the returned JSON object.' + titleInstruction : "") + (attempt ? " Your previous response was unusable. Include at least 3 distinct steps and at least 2 separate summary strings." : ""),
+          includeMemory: extractMemory,
+          system: SYSTEM + (includeTitle ? ' Include a "title" string in the returned JSON object.' + titleInstruction : "") + (extractMemory ? ' Also include a "memories" array (0 to 3 items, usually 0 or 1) of durable, non-sensitive background facts about the user (objects with "category": "state"|"occupation"|"matter"|"preference"|"context" and "content": short 1-line summary under 140 chars; NEVER include personal names, phone numbers, Aadhaar, addresses, or sensitive secrets; return [] if nothing durable was shared).' : "") + (attempt ? " Your previous response was unusable. Include at least 3 distinct steps and at least 2 separate summary strings." : ""),
           data, signal, config, maxTokens: 1200,
         });
         result = validatePreparation(output);
         if (includeTitle) title = validateTitle(output?.title) || title;
+        if (extractMemory) memories = validateMemoryFacts(output?.memories);
         lastError = null;
         if (!result)
           console.warn("Preparation output shape:", JSON.stringify({
@@ -237,7 +242,7 @@ export async function POST(request) {
       console.warn("Preparation returned unusable model output");
       return fallback();
     }
-    return reply({ fallback: false, ...result, ...(title ? { title } : {}) });
+    return reply({ fallback: false, ...result, ...(title ? { title } : {}), ...(memories.length ? { memories } : {}) });
   } catch (error) {
     // Log only the error category; never the conversation or provider response.
     const message = error?.message || "";

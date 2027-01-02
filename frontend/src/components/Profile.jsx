@@ -560,7 +560,7 @@ export function Onboarding({ profile, user, onSave }) {
   );
 }
 
-export function Settings({ profile, user, onSave, onLogout, onDeleteAccount, onClose }) {
+export function Settings({ profile, user, memories = [], memoryEnabled = true, onToggleMemory, onDeleteMemory, onClearMemories, onSave, onLogout, onDeleteAccount, onClose }) {
   const meta = user?.user_metadata || {};
   const [name, setName] = useState(profile?.display_name || meta.full_name || meta.name || "");
   const [values, set] = useState({
@@ -625,6 +625,81 @@ export function Settings({ profile, user, onSave, onLogout, onDeleteAccount, onC
         </div>
       </form>
       <hr />
+      <section className="memorySection" aria-label="What NyayaGPT remembers">
+        <div className="memoryHeader">
+          <h3>What NyayaGPT remembers</h3>
+          {memories.length > 0 && onClearMemories && (
+            <button
+              type="button"
+              className="link"
+              disabled={busy}
+              onClick={async () => {
+                wait(true);
+                try {
+                  await onClearMemories();
+                } finally {
+                  wait(false);
+                }
+              }}
+            >
+              Clear all
+            </button>
+          )}
+        </div>
+        <label className="memoryToggle">
+          <input
+            type="checkbox"
+            checked={memoryEnabled}
+            disabled={busy || !onToggleMemory}
+            onChange={async (e) => {
+              wait(true);
+              try {
+                await onToggleMemory?.(e.target.checked);
+              } finally {
+                wait(false);
+              }
+            }}
+          />
+          <span>Remember helpful context across chats (state, occupation, ongoing matters)</span>
+        </label>
+        {memories.length > 0 ? (
+          <ul className="memoryList">
+            {memories.map((m) => (
+              <li key={m.id} className="memoryItem">
+                <div>
+                  <span className="memoryBadge">{m.category}</span>
+                  <span>{m.content}</span>
+                </div>
+                {onDeleteMemory && (
+                  <button
+                    type="button"
+                    className="link"
+                    aria-label={"Remove memory: " + m.content}
+                    disabled={busy}
+                    onClick={async () => {
+                      wait(true);
+                      try {
+                        await onDeleteMemory(m.id);
+                      } finally {
+                        wait(false);
+                      }
+                    }}
+                  >
+                    Remove
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="small subtle">
+            {memoryEnabled
+              ? "Nothing saved yet. As you chat, NyayaGPT remembers non-sensitive background context so you don’t have to repeat yourself."
+              : "Memory is turned off. NyayaGPT will not save or use context from earlier chats."}
+          </p>
+        )}
+      </section>
+      <hr />
       <button type="button" className="outline" onClick={onLogout}>
         Log out
       </button>
@@ -680,6 +755,7 @@ export function DeleteAccountDialog({ email, onDelete, onClose }) {
       <ul className="deleteList">
         <li>Your profile and optional details (date of birth, gender, state)</li>
         <li>Your saved chats, matters, checklists and notes</li>
+        <li>Your saved cross-chat memory</li>
         <li>Your sign-in account, so you will be signed out everywhere</li>
       </ul>
       <p className="small subtle">

@@ -5,6 +5,7 @@ import { useState, useEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 import { appendTurn, greeting, stripDisclaimer } from "../lib/chat.mjs";
 import { redactPII } from "../lib/redact.mjs";
+import { prepareImageForChat, IMAGE_PRIVACY_ACK_KEY } from "../lib/image-upload.mjs";
 import Schemes from "./Schemes";
 import ChatSchemes from "./ChatSchemes";
 import { classifySchemeIntent } from "../lib/scheme-finder.mjs";
@@ -443,6 +444,7 @@ export default function Guide({
   userEmail,
   feedbackRequest,
   error,
+  onAddMemories,
 }) {
   const [page, setPage] = useState(0),
     [records, save] = useState(initial),
@@ -452,6 +454,9 @@ export default function Guide({
     [busy, wait] = useState(false),
     [code, access] = useState(""),
     [notice, warn] = useState(""),
+    [attachedImage, setAttachedImage] = useState(null),
+    [imageBusy, setImageBusy] = useState(false),
+    [imagePrivacyOpen, setImagePrivacyOpen] = useState(false),
     [reset, clear] = useState(0),
     [dialog, setDialog] = useState(null),
     [pending, setPending] = useState(null),
@@ -487,6 +492,7 @@ export default function Guide({
     };
   }, []);
   const questionInput = useRef(null);
+  const imageInputRef = useRef(null);
   const modal = useRef(null);
   useEffect(() => {
     if (dialog && !modal.current?.open) modal.current?.showModal();
@@ -550,7 +556,7 @@ export default function Guide({
           "Content-Type": "application/json",
           ...(code.trim() ? { Authorization: "Bearer " + code.trim() } : {}),
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, ...(onAddMemories ? { extractMemory: true } : {}) }),
         signal: AbortSignal.any
           ? AbortSignal.any([controller.signal, AbortSignal.timeout(28000)])
           : controller.signal,
@@ -559,6 +565,7 @@ export default function Guide({
         const body = await res.json();
         if (!body.fallback) data = body;
         if (wantsTitle && typeof body.title === "string") generatedTitle = body.title;
+        if (onAddMemories && Array.isArray(body.memories) && body.memories.length) onAddMemories(body.memories);
       }
     } catch {}
     if (prepJobs.current.get(k) !== controller) return;
@@ -737,6 +744,8 @@ export default function Guide({
   async function ask(value) {
     const q = value.trim();
     if (!q || busy) return;
+    const currentImage = attachedImage;
+    if (currentImage) setAttachedImage(null);
     stick.current = true;
     if (greeting(q)) {
       warn("");
@@ -937,6 +946,7 @@ export default function Guide({
             }
             else if (event.type === "refuse") refused = true;
             else if (event.type === "fallback") {
+                  if (event.message) warn(event.message);
               failed = true;
               fallbackReason = event.reason || "";
             }
@@ -1491,8 +1501,71 @@ export default function Guide({
                   }
                 }}
               />
+              {attachedImage && (
+                <div className="photoChip">
+                  <img src={attachedImage.dataUrl} alt="Attached preview" className="photoThumb" />
+                  <span className="photoName">{attachedImage.name}</span>
+                  <button
+                    type="button"
+                    className="link"
+                    aria-label="Remove photo"
+                    onClick={() => setAttachedImage(null)}
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
+              <input
+                ref={imageInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/*"
+                style={{ display: "none" }}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  setImageBusy(true);
+                  warn("");
+                  try {
+                    const prepared = await prepareImageForChat(file);
+                    setAttachedImage(prepared);
+                  } catch (err) {
+                    warn(err?.message || "Could not prepare that photo.");
+                  } finally {
+                    setImageBusy(false);
+                  }
+                }}
+              />
               <div className="row spread">
-                <small>Leave out names, IDs and addresses.</small>
+                <div className="composerLeft">
+                  {answers && (
+                    <button
+                      type="button"
+                      className="photoBtn"
+                      disabled={busy || imageBusy}
+                      aria-label="Attach photo"
+                      title="Attach photo (JPG, PNG, WebP, HEIC)"
+                      onClick={() => {
+                        let acked = false;
+                        try {
+                          acked = localStorage.getItem(IMAGE_PRIVACY_ACK_KEY) === "1";
+                        } catch {}
+                        if (!acked) {
+                          setImagePrivacyOpen(true);
+                        } else {
+                          imageInputRef.current?.click();
+                        }
+                      }}
+                    >
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                        <circle cx="12" cy="13" r="4" />
+                      </svg>
+                      <span>{imageBusy ? "Preparing…" : "Photo"}</span>
+                    </button>
+                  )}
+                  <small>Leave out names, IDs and addresses.</small>
+                </div>
                 <button
                   className="action send"
                   disabled={busy || !draft.trim()}
@@ -1673,6 +1746,37 @@ export default function Guide({
           · <a href="tel:112">Emergency 112</a>
         </footer>
       </div>
+      {imagePrivacyOpen && (
+        <div className="dialogBackdrop" role="dialog" aria-modal="true" aria-label="Photo privacy notice">
+          <div className="dialogCard">
+            <h3>Before you attach a photo</h3>
+            <p>
+              Photos may contain personal details — such as vehicle number plates, faces, IDs, or addresses — that NyayaGPT cannot automatically hide.
+            </p>
+            <p className="small subtle">
+              Your photo is resized on your device, is never stored on our servers, and is used only to answer this message.
+            </p>
+            <div className="row spread">
+              <button type="button" className="outline" onClick={() => setImagePrivacyOpen(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="action"
+                onClick={() => {
+                  try {
+                    localStorage.setItem(IMAGE_PRIVACY_ACK_KEY, "1");
+                  } catch {}
+                  setImagePrivacyOpen(false);
+                  imageInputRef.current?.click();
+                }}
+              >
+                Choose photo
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

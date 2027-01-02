@@ -70,6 +70,7 @@ async function tavilySearch(query, { apiKey, maxResults, fetchImpl, signal }) {
 }
 
 const TOPICS = [
+  [/\b(?:insurance|irdai|policyholder|motor\s+claim|car\s+dent|bumper|own\s+damage|zero\s+dep|third\s+party|claim\s+reject|surveyor|cashless|health\s+insurance|life\s+insurance|policy\s+wording)\b/i, ["irdai.gov.in", "policyholder.gov.in", "consumerhelpline.gov.in", "indiacode.nic.in"]],
   [/\be[\s-]?da+khil|\be[\s-]?ja+g?riti|\bconsumer(?:s|'s)?\b|\bdefective\b|\brefund\b/i, ["edaakhil.nic.in", "consumerhelpline.gov.in", "india.gov.in", "nalsa.gov.in"]],
   [/\brbi\b|reserve bank|\bbank(?:s|ing)?\b|\blending\b|\bloans?\b|\bcredit\b|\bfema\b|\bupi\b|\bwallets?\b|\bkyc\b|\bpayments?\b|\bcurrency\b|\bnbfc\b/i, ["rbi.org.in", "sebi.gov.in", "pib.gov.in", "india.gov.in"]],
   [/\bsebi\b|\bsecurities\b|\bshares?\b|\bstocks?\b|\bmutual funds?\b|\binvest(?:or|ors|ment|ments)?\b|\bipo\b|\bcrypto\w*/i, ["sebi.gov.in", "rbi.org.in", "mca.gov.in", "pib.gov.in"]],
@@ -102,6 +103,7 @@ function topicDomains(query) {
     [/\brbi\b|\breserve bank\b/i, "rbi.org.in"],
     [/\bsebi\b/i, "sebi.gov.in"],
     [/\bcert[\s-]?in\b/i, "cert-in.org.in"],
+    [/\birdai\b|\bpolicyholder\b/i, "irdai.gov.in"],
   ].filter(([re]) => re.test(query)).map(([, d]) => d);
   if (named.length === 1 && GOV_WHITELIST_DOMAINS.includes(named[0])) return named;
   if (/\be[\s-]?(?:da+khil|ja+g?riti)/i.test(query))

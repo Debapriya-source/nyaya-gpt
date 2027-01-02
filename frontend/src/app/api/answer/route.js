@@ -25,6 +25,8 @@ import {
   dropNicheMismatches,
 } from "../../../lib/query-rewrite.mjs";
 import { isConsumerDeliveryDispute } from "../../../lib/consumer-delivery.mjs";
+import { fetchUserMemoryServer, formatUserMemoryForPrompt } from "../../../lib/user-memory.mjs";
+import { validateImagePayload } from "../../../lib/image-upload.mjs";
 import {
   retryingChat,
   logAnswerIssue,
@@ -61,6 +63,26 @@ export { stripDisclaimer };
 export const maxDuration = 60;
 
 const MAX_BODY = 8192;
+const MAX_IMAGE_BODY = 6 * 1024 * 1024;
+const IMAGE_RATE_LIMIT = 5;
+const IMAGE_RATE_WINDOW = 3600000;
+const imageHits = new Map();
+
+export function resetImageRateLimit() {
+  imageHits.clear();
+}
+
+function imageLimited(key) {
+  const now = Date.now();
+  if (imageHits.size > 5000)
+    for (const [k, times] of imageHits)
+      if (!times.some((t) => now - t < IMAGE_RATE_WINDOW)) imageHits.delete(k);
+  const recent = (imageHits.get(key) || []).filter((t) => now - t < IMAGE_RATE_WINDOW);
+  if (recent.length >= IMAGE_RATE_LIMIT) return true;
+  recent.push(now);
+  imageHits.set(key, recent);
+  return false;
+}
 const MAX_QUESTION = 800;
 const MAX_OUTPUT_TOKENS = 800;
 const MAX_SECTION_CHARS = 3000;
@@ -98,7 +120,7 @@ function limited(ip) {
   return false;
 }
 
-async function readLimited(request) {
+async function readLimited(request, limit = MAX_BODY) {
   if (!request.body) return "";
   const reader = request.body.getReader();
   const chunks = [];
@@ -613,9 +635,10 @@ async function answer(request) {
     "unknown";
   if (limited(ip)) return ndjson([{ type: "fallback" }], 429);
 
-  let question, history, schemeField, dryRun;
+  let question, history, schemeField, dryRun, imageAttachment = null;
+  const hasImageHeader = request.headers.get("x-has-image") === "1";
   try {
-    const raw = await readLimited(request);
+    const raw = await readLimited(request, hasImageHeader ? MAX_IMAGE_BODY : MAX_BODY);
     if (raw === null) return ndjson([{ type: "fallback" }], 413);
     let payload;
     try {
@@ -623,9 +646,15 @@ async function answer(request) {
     } catch {
       return ndjson([{ type: "fallback" }], 400);
     }
+    if (!hasImageHeader && raw.length > MAX_BODY) return ndjson([{ type: "fallback" }], 413);
     ({ question, history } = payload ?? {});
     schemeField = payload?.scheme;
     dryRun = payload?.dryRun === true;
+    const imgCheck = validateImagePayload(payload?.image ?? null);
+    if (!imgCheck.ok) {
+      return ndjson([{ type: "fallback", reason: "invalid-image", message: imgCheck.error }], 400);
+    }
+    imageAttachment = imgCheck.image;
     if (
       typeof question !== "string" ||
       !question.trim() ||
@@ -636,10 +665,19 @@ async function answer(request) {
     return ndjson([{ type: "fallback" }], 400);
   }
 
+  const verifiedUserId = userToken ? await verifySupabaseUser(userToken) : null;
   let memory = [];
-  if (userToken && Array.isArray(history) && history.length) {
-    const turns = normalizeHistory(history);
-    if (turns.length && (await verifySupabaseUser(userToken))) memory = turns;
+  if (verifiedUserId && Array.isArray(history) && history.length) {
+    memory = normalizeHistory(history);
+  }
+  if (imageAttachment) {
+    const imgKey = verifiedUserId ? "u:" + verifiedUserId : "ip:" + ip;
+    if (imageLimited(imgKey)) {
+      return ndjson(
+        [{ type: "fallback", reason: "image-rate-limit", message: "Image limit reached (5 photos per hour). You can still ask text questions." }],
+        429,
+      );
+    }
   }
 
   const schemeRequest = parseSchemeRequest(schemeField);
@@ -668,9 +706,14 @@ async function answer(request) {
   const mixedLegal =
     /\b(?:fir|police|court|legal|laws?|rights?|bail|arrest\w*|theft|stolen|divorce|harassment|complaint|sections?|act|bns|bnss|bsa|ipc|crpc|dispute|evict\w*|landlord|tenant|terminated|dismissed|denied|rejected)\b/i.test(question);
   const schemeOnly = hasSchemes && finder.kind === "direct" && !mixedLegal;
-  let found = schemeOnly
-    ? { refuse: null, records: [], note: null, weak: false }
-    : await retrieveAllSources(question, memory, ip, hasSchemes, { config, signal: request.signal });
+  const [foundInitial, userMemoryRows] = await Promise.all([
+    schemeOnly
+      ? Promise.resolve({ refuse: null, records: [], note: null, weak: false })
+      : retrieveAllSources(question, memory, ip, hasSchemes, { config, signal: request.signal }),
+    verifiedUserId ? fetchUserMemoryServer(userToken) : Promise.resolve([]),
+  ]);
+  let found = foundInitial;
+  const userMemoryBlock = formatUserMemoryForPrompt(userMemoryRows);
   if (hasSchemes) {
     if (["danger", "fraud"].includes(found.refuse))
       return ndjson([{ type: "refuse", reason: found.refuse, ...(found.refuse === "danger" ? schemeEvent : {}) }]);
@@ -730,16 +773,33 @@ async function answer(request) {
           ? " No specific statutory section was matched in the database for this question. Provide practical general guidance in plain language, clearly stating at the start that this is general guidance rather than a cited statutory provision. Do not invent section numbers, case citations, or URLs. Suggest checking official government portals or calling NALSA 15100 for free legal aid."
           : "") +
         (finalHasSchemes ? schemeFinderContext(finder) : "") +
+        (userMemoryBlock ? "\n\n" + userMemoryBlock : "") +
+        (imageAttachment
+          ? "\n\nThe user attached a photo. First briefly describe the relevant visible details (for example, vehicle damage, document/notice details) without guessing hidden facts. Combine what you see with any insurer/policy/legal context and the supplied Indian law or IRDAI/official texts, and explain likely coverage, remedies, or next steps with clear caveats (such as exact policy wording, deductibles, exclusions, and surveyor inspection)."
+          : "") +
         "\n\nTexts:\n" +
         (sources || "(No specific statutory excerpts matched; provide general guidance without inventing citations.)"),
     },
     ...historyMessages(contextualHistory, redact),
     {
       role: "user",
-      content:
-        (found.note ? "Note: " + found.note + "\n" : "") +
-        "Question: " +
-        redact(question.trim()),
+      content: imageAttachment
+        ? [
+            {
+              type: "text",
+              text:
+                (found.note ? "Note: " + found.note + "\n" : "") +
+                "Question: " +
+                redact(question.trim()),
+            },
+            {
+              type: "image_url",
+              image_url: { url: imageAttachment.dataUrl },
+            },
+          ]
+        : (found.note ? "Note: " + found.note + "\n" : "") +
+          "Question: " +
+          redact(question.trim()),
     },
   ];
   const redacted = redactedTypes.size > 0;
@@ -776,9 +836,30 @@ async function answer(request) {
         const streamSignal = AbortSignal.any
           ? AbortSignal.any([request.signal, deadline])
           : deadline;
+const groqVisionModel = (process.env.GROQ_VISION_MODEL || "").trim();
+        let activeConfig = config;
+        if (imageAttachment) {
+          if (config.groq && !groqVisionModel) {
+            send({
+              type: "fallback",
+              reason: "vision-unavailable",
+              message: "Image analysis is not available right now. You can describe the photo in text and ask again.",
+            });
+            controller.close();
+            return;
+          }
+          activeConfig = {
+            ...config,
+            ...(config.groq && groqVisionModel ? { model: groqVisionModel } : {}),
+            fallback:
+              config.fallback && groqVisionModel
+                ? { ...config.fallback, model: groqVisionModel }
+                : undefined,
+          };
+        }
         const chat = retryingChat({
           maxTokens: MAX_OUTPUT_TOKENS,
-          config,
+          config: activeConfig,
           signal: streamSignal,
           requestSignal: request.signal,
         });
@@ -919,7 +1000,14 @@ async function answer(request) {
         try {
           send({
             type: "fallback",
-            ...(error?.name === "TimeoutError" ? { reason: "timeout" } : {}),
+            ...(imageAttachment
+              ? {
+                  reason: "vision-unavailable",
+                  message: "Image analysis is temporarily unavailable right now. You can describe the photo in text and ask again.",
+                }
+              : error?.name === "TimeoutError"
+                ? { reason: "timeout" }
+                : {}),
           });
         } catch {}
       }
