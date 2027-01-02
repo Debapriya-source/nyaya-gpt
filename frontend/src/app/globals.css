@@ -948,3 +948,61 @@ button:disabled {
   width: 18px;
   height: 18px;
 }
+
+/* NyayaGPT monoline branding */
+.c .brandMark {display:block;flex:0 0 auto;width:66px;height:auto;aspect-ratio:174/100;margin:0 auto 22px}
+.c .mast {font-family:Georgia,"Times New Roman","Liberation Serif",serif;letter-spacing:normal;white-space:nowrap;color:#0B1F4D}
+.c .mast .brandMark {width:65px;margin:0}
+.brandWordmark {display:inline-block;font-weight:400;line-height:1;white-space:nowrap;color:#0B1F4D;letter-spacing:-.035em}
+.brandSerif {font-family:Georgia,"Times New Roman","Liberation Serif",serif}
+.brandSans {font-family:"Segoe UI",Arial,"Liberation Sans",sans-serif;font-size:.92em;letter-spacing:-.015em}
+.c .mast {font-size:24px}
+.c .center .brandMark {width:120px}
+.c .turn .brandMark {margin:0}
+.c .avatar .brandMark,.c .turn .avatar .brandMark {width:25px;margin:0}
+.brandFull {display:block;width:200px;height:auto;max-width:100%;margin:0 auto 12px}
+.brandFullCompact {width:136px;margin:0 auto 6px}
+.authDialog .brandFull {clear:both}
+@media (max-width:940px) {
+ .c .mast {font-size:19px;padding-left:3px;padding-right:3px;gap:5px}
+ .c .mast .brandMark {width:52px}
+}
+@media (max-width:720px) {
+ .c .mast {font-size:22px;padding:0;gap:8px}
+ .c .mast .brandMark {width:55px}
+ .c .center .brandMark {width:96px}
+ .c .avatar .brandMark,.c .turn .avatar .brandMark {width:22px;margin:0}
+ .brandFull {width:172px;margin-bottom:8px}
+ .brandFullCompact {width:116px;margin-bottom:2px}
+}
+.logoLoader {display:block;flex:0 0 auto;max-width:100%;overflow:visible}
+.typing {display:flex;align-items:center;gap:5px;padding:2px 0}
+.logoLoaderPath {visibility:hidden}
+.brandSplash {min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#fff}
+.brandSplashWord {font-size:38px;opacity:0}
+.brandSrOnly {position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@keyframes brandSplashWord {
+ 0%,65.75% {opacity:0}
+ 75%,88% {opacity:1}
+ 100% {opacity:0}
+}
+@keyframes brandPulse {0%,100%{opacity:1}50%{opacity:.65}}
+.logoLoader[data-reduced-motion="true"] .logoLoaderPath {visibility:visible;stroke-dashoffset:0;stroke-dasharray:100 100}
+.logoLoader[data-reduced-motion="true"] .logoLoaderDot {visibility:hidden}
+.logoLoader[data-reduced-motion="true"] .logoLoaderArt {opacity:1;animation:brandPulse 2.4s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce) {
+ .logoLoader .logoLoaderPath {visibility:visible!important;stroke-dasharray:100 100!important;stroke-dashoffset:0!important}
+ .logoLoader .logoLoaderDot {visibility:hidden!important}
+ .logoLoader .logoLoaderArt {opacity:1!important;animation:brandPulse 2.4s ease-in-out infinite}
+ .brandSplashWord {animation:none;opacity:1!important}
+}
+
+@media (max-width:720px) {
+ .c .authDialog.welcome h2 {font-size:24px;padding-right:0}
+}
+.c .botRow .avatar {flex-basis:36px;width:36px;height:36px;border-radius:12px}
+.c .turn .avatar .brandMark {width:32px;margin:0}
+@media (max-width:720px) {
+ .c .botRow .avatar {flex-basis:30px;width:30px;height:30px}
+ .c .turn .avatar .brandMark {width:27px}
+}

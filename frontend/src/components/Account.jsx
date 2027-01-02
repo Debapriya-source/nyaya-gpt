@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 import Guide from "./Guide";
+import { BrandSplash } from "./LogoLoader";
 import {
   Welcome,
   AuthDialog,
@@ -126,6 +127,13 @@ export default function Account({ cloud, answers }) {
       localStorage.setItem(WELCOME_KEY, "1");
     } catch {}
   };
+  // Keep the splash through the first client render without adding a waiting period.
+  const [firstRender, setFirstRender] = useState(false);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setFirstRender(true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
   const userId = session?.user?.id;
   useEffect(() => {
     let live = true;
@@ -213,7 +221,7 @@ export default function Account({ cloud, answers }) {
       stop?.();
     };
   }, []);
-  if (!session) return <p className="subtle">Opening NyayaGPT…</p>;
+  if (!session || !firstRender) return <BrandSplash />;
   const { user, api, initial } = session;
   if (session.recovery) return <Recovery api={api} />;
   if (session.failed)

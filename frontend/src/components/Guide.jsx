@@ -1,4 +1,6 @@
 "use client";
+import LogoMark, { Wordmark } from "./Logo";
+import LogoLoader from "./LogoLoader";
 import { useState, useEffect, useRef } from "react";
 import { appendTurn, greeting, stripDisclaimer } from "../lib/chat.mjs";
 import Schemes from "./Schemes";
@@ -16,25 +18,6 @@ const icons = [
   "M3 9h18L12 3zM5 12v6m7-6v6m7-6v6M3 21h18",
   "M3 6h7l2 3h9v11H3zM3 6V4h7l2 2h7v3",
 ];
-function Orbit() {
-  return (
-    <svg className="orbit" viewBox="0 0 100 100" aria-hidden="true">
-      {Array.from({ length: 32 }, (_, i) => (
-        <ellipse
-          key={i}
-          cx="50"
-          cy="37"
-          rx="17"
-          ry="32"
-          fill="none"
-          stroke={"hsl(" + (230 + i * 1.7) + " 60% 51%)"}
-          strokeWidth=".85"
-          transform={"rotate(" + i * 11.25 + " 50 50)"}
-        />
-      ))}
-    </svg>
-  );
-}
 function Library({ records, open }) {
   const [q, search] = useState(""),
     [filter, set] = useState("Open"),
@@ -324,7 +307,7 @@ function BotBubble({ children }) {
   return (
     <div className="botRow">
       <div className="avatar" aria-hidden="true">
-        <Orbit />
+        <LogoMark />
       </div>
       <div className="bot">
         <div className="by">NyayaGPT</div>
@@ -343,9 +326,7 @@ function PendingTurn({ p }) {
         <Thinking text={p.reasoning} live={!p.answer} ms={p.reasoningMs} />
         {!p.answer && !p.reasoning && (
           <div className="typing" aria-label="NyayaGPT is typing">
-            <span />
-            <span />
-            <span />
+            <LogoLoader size={28} />
           </div>
         )}
         {p.answer && (
@@ -745,8 +726,8 @@ export default function Guide({
     <main>
       <aside>
         <button className="mast" onClick={home}>
-          <Orbit />
-          NyayaGPT
+          <LogoMark />
+          <Wordmark />
         </button>
         <nav>
           {["Ask", "Schemes", "My matters"].map((n, i) => (
@@ -978,7 +959,7 @@ export default function Guide({
               </>
             ) : (
               <>
-                <Orbit />
+                <LogoMark />
                 <h1>What happened?</h1>
                 <p className="intro">
                   Ask about Indian law in your own words. I’ll show you the

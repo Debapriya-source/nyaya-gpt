@@ -1,1 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="12" fill="none" stroke="#6555b5" stroke-width="6"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="14" fill="#FFFFFF" stroke="#E5E5EE" stroke-width="1.5"/>
+  <defs>
+    <linearGradient id="nyaya-icon" gradientUnits="userSpaceOnUse" x1="0" y1="9" x2="0" y2="55">
+      <stop offset="0" stop-color="#FF9933"/>
+      <stop offset="0.16" stop-color="#FF9933"/>
+      <stop offset="0.42" stop-color="#0B1F4D"/>
+      <stop offset="0.58" stop-color="#0B1F4D"/>
+      <stop offset="0.84" stop-color="#138808"/>
+      <stop offset="1" stop-color="#138808"/>
+    </linearGradient>
+  </defs>
+  <path d="M8 49 C8 55 17 56 20 48 C23 40 23 28 24 20 C25 11 32 9 37 18 L46 35 C50 43 53 38 54 28 C55 17 55 12 57 12"
+        fill="none" stroke="url(#nyaya-icon)" stroke-width="7.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import GoogleSignInButton from "./GoogleSignInButton";
+import { LogoFull } from "./Logo";
 
 export const STATES = [
   "Andaman and Nicobar Islands", "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar",
@@ -86,6 +87,7 @@ function Modal({ label, onClose, children, className = "" }) {
 export function Welcome({ onSignUp, onSignIn, onGuest }) {
   return (
     <Modal label="Welcome to NyayaGPT" onClose={onGuest} className="welcome">
+      <LogoFull />
       <h2>Welcome to NyayaGPT</h2>
       <p>
         Sign up or sign in to save your chats and notes, and so NyayaGPT can
@@ -140,6 +142,7 @@ export function AuthDialog({ api, mode, setMode, onClose, google, notice }) {
   const redirect = () => window.location.origin + "/";
   return (
     <Modal label={TITLES[mode]} onClose={onClose}>
+      <LogoFull compact />
       <h2>{TITLES[mode]}</h2>
       {!api ? (
         <p>Accounts haven’t been configured yet. You can continue as a guest in this tab.</p>
