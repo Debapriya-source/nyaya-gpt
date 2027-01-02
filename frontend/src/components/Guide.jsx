@@ -4,6 +4,7 @@ import LogoLoader from "./LogoLoader";
 import { useState, useEffect, useRef } from "react";
 import { appendTurn, greeting, stripDisclaimer } from "../lib/chat.mjs";
 import Schemes from "./Schemes";
+import FeedbackDialog, { FeedbackButton } from "./Feedback";
 import { historyFromTurns } from "../lib/memory.mjs";
 import {
   retrieve,
@@ -390,6 +391,8 @@ export default function Guide({
   signedIn,
   getAccessToken,
   profileHint,
+  userEmail,
+  feedbackRequest,
   error,
 }) {
   const [page, setPage] = useState(0),
@@ -404,6 +407,12 @@ export default function Guide({
     [dialog, setDialog] = useState(null),
     [pending, setPending] = useState(null),
     [name, setName] = useState("");
+  const [feedback, setFeedback] = useState(null);
+  const [seenFeedback, setSeenFeedback] = useState(feedbackRequest);
+  if (feedbackRequest !== seenFeedback) {
+    setSeenFeedback(feedbackRequest);
+    if (feedbackRequest) setFeedback({ returnFocus: feedbackRequest.returnFocus || null });
+  }
   const questionInput = useRef(null);
   const modal = useRef(null);
   useEffect(() => {
@@ -739,6 +748,7 @@ export default function Guide({
           <LogoMark />
           <Wordmark />
         </button>
+        <FeedbackButton className="feedbackMobile" onClick={(el) => setFeedback({ returnFocus: el })} />
         <nav>
           {["Ask", "Schemes", "My matters"].map((n, i) => (
             <button
@@ -777,6 +787,7 @@ export default function Guide({
           )}
         </div>
         <div className="bottom">
+          <FeedbackButton onClick={(el) => setFeedback({ returnFocus: el })} />
           <a className="link" href={help} target="_blank" rel="noreferrer">
             NALSA · 15100 ↗
           </a>
@@ -1061,6 +1072,8 @@ export default function Guide({
                 question and recent chat history are sent to the AI provider,
                 personal identifiers such as phone numbers, email addresses,
                 Aadhaar, PAN and similar IDs are hidden.
+                Optional feedback, if you choose to send it, is stored privately
+                with basic browser and page information.
               </p>
               <p>
                 <strong>Not covered yet:</strong> Case law and court judgments,
@@ -1165,6 +1178,16 @@ export default function Guide({
               </div>
             </form>
           </dialog>
+        )}
+        {feedback && (
+          <FeedbackDialog
+            signedIn={signedIn}
+            userEmail={userEmail}
+            getAccessToken={getAccessToken}
+            page={["ask", "schemes", "my-matters"][page]}
+            returnFocus={feedback.returnFocus}
+            onClose={() => setFeedback(null)}
+          />
         )}
         <footer>
           General information only ·{" "}

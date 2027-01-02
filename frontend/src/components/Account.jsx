@@ -104,6 +104,7 @@ export default function Account({ cloud, answers }) {
   const [authMode, setAuthMode] = useState(null); // "signup" | "signin" | "forgot" | "sent"
   const [welcome, setWelcome] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [feedbackRequest, setFeedbackRequest] = useState(null);
   const [google, setGoogle] = useState(false);
   const [elsewhere, setElsewhere] = useState(false);
   useEffect(() => {
@@ -322,10 +323,13 @@ export default function Account({ cloud, answers }) {
           onSignIn={() => setAuthMode("signin")}
           onSignUp={() => setAuthMode("signup")}
           onSettings={() => setSettings(true)}
+          onFeedback={(returnFocus) => setFeedbackRequest({ returnFocus })}
           onLogout={signOutNow}
         />
       }
       signedIn={!!user}
+      userEmail={user?.email}
+      feedbackRequest={feedbackRequest}
       getAccessToken={
         user
           ? async () => (await session.api.auth.getSession()).data.session?.access_token || null

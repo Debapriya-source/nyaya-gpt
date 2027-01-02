@@ -292,7 +292,7 @@ function Avatar({ profile, user, size }) {
   );
 }
 
-export function AccountControls({ user, profile, saving, onSignIn, onSignUp, onSettings, onLogout, note }) {
+export function AccountControls({ user, profile, saving, onSignIn, onSignUp, onSettings, onLogout, onFeedback, note }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
   useEffect(() => {
@@ -351,6 +351,19 @@ export function AccountControls({ user, profile, saving, onSignIn, onSignUp, onS
           >
             Profile &amp; settings
           </button>
+          {onFeedback && (
+            <button
+              type="button"
+              role="menuitem"
+              aria-haspopup="dialog"
+              onClick={() => {
+                setOpen(false);
+                onFeedback(box.current?.querySelector(".avatarBtn") || null);
+              }}
+            >
+              Send feedback
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"
