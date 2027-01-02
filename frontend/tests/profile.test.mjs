@@ -205,3 +205,40 @@ test("password hint is a block below the password input with a small gap", async
     style.remove();
   }
 });
+
+test("Google sign-in and sign-up show a decorative multicolor logo and start Google OAuth", async () => {
+  for (const mode of ["signup", "signin"]) {
+    const calls = [];
+    const api = {
+      auth: {
+        signInWithOAuth: async (args) => {
+          calls.push(args);
+          return { error: null };
+        },
+      },
+    };
+    const view = render(
+      createElement(P.AuthDialog, { api, mode, setMode() {}, google: true, onClose() {} }),
+    );
+    const button = view.getByRole("button", { name: "Continue with Google" });
+    assert.equal(button.getAttribute("type"), "button");
+    const svg = button.querySelector("svg");
+    assert.ok(svg);
+    assert.equal(button.firstElementChild, svg);
+    assert.equal(svg.getAttribute("aria-hidden"), "true");
+    assert.equal(svg.getAttribute("focusable"), "false");
+    assert.equal(svg.getAttribute("width"), "18");
+    assert.equal(svg.getAttribute("height"), "18");
+    assert.deepEqual(
+      [...svg.querySelectorAll("path")].map((path) => path.getAttribute("fill")),
+      ["#4285F4", "#34A853", "#FBBC04", "#E94235"],
+    );
+    await click(button);
+    assert.deepEqual(calls, [{ provider: "google", options: { redirectTo: "http://localhost/" } }]);
+    view.rerender(createElement(P.AuthDialog, { api, mode: "forgot", setMode() {}, google: true, onClose() {} }));
+    assert.equal(view.queryByRole("button", { name: "Continue with Google" }), null);
+    view.rerender(createElement(P.AuthDialog, { api, mode, setMode() {}, google: false, onClose() {} }));
+    assert.equal(view.queryByRole("button", { name: "Continue with Google" }), null);
+    cleanup();
+  }
+});

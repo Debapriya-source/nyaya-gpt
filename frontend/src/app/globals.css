@@ -912,3 +912,39 @@ button:disabled {
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
+
+/* Sign in with Google: official light theme (the app uses a light theme) */
+.authDialog button.googleSignIn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #747775;
+  border-radius: 24px;
+  background: #ffffff;
+  color: #1f1f1f;
+  font: 500 14px/20px "Google Sans", "Segoe UI", Arial, sans-serif;
+  text-align: center;
+  text-decoration: none;
+}
+.authDialog button.googleSignIn:hover {
+  background: #f2f2f2;
+  color: #1f1f1f;
+  text-decoration: none;
+}
+.authDialog button.googleSignIn:active {
+  background: #e8e8e8;
+}
+.authDialog button.googleSignIn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+.googleSignIn svg {
+  display: block;
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+}

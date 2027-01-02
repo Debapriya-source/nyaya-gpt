@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import GoogleSignInButton from "./GoogleSignInButton";
 
 export const STATES = [
   "Andaman and Nicobar Islands", "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar",
@@ -235,10 +236,7 @@ export function AuthDialog({ api, mode, setMode, onClose, google, notice }) {
               {mode === "signup" ? "Sign up" : mode === "signin" ? "Sign in" : "Send reset link"}
             </button>
             {google && mode !== "forgot" && (
-              <button
-                disabled={busy}
-                className="outline"
-                type="button"
+              <GoogleSignInButton disabled={busy}
                 onClick={() =>
                   run(async () => {
                     const { error } = await api.auth.signInWithOAuth({
@@ -248,9 +246,7 @@ export function AuthDialog({ api, mode, setMode, onClose, google, notice }) {
                     if (error) throw error;
                   })
                 }
-              >
-                Continue with Google
-              </button>
+              />
             )}
             <p role="alert" className="authError">{message}</p>
           </form>
