@@ -307,7 +307,7 @@ function BotBubble({ children }) {
   return (
     <div className="botRow">
       <div className="avatar" aria-hidden="true">
-        <LogoMark />
+        <LogoMark small />
       </div>
       <div className="bot">
         <div className="by">NyayaGPT</div>

@@ -950,10 +950,11 @@ button:disabled {
 }
 
 /* NyayaGPT monoline branding */
-.c .brandMark {display:block;flex:0 0 auto;width:66px;height:auto;aspect-ratio:174/100;margin:0 auto 22px}
+.c .brandMark {display:block;flex:0 0 auto;width:66px;height:auto;aspect-ratio:454/242;margin:0 auto 22px}
 .c .mast {font-family:Georgia,"Times New Roman","Liberation Serif",serif;letter-spacing:normal;white-space:nowrap;color:#0B1F4D}
-.c .mast .brandMark {width:65px;margin:0}
-.brandWordmark {display:inline-block;font-weight:400;line-height:1;white-space:nowrap;color:#0B1F4D;letter-spacing:-.035em}
+.c .mast .brandMark {width:78px;margin:0}
+.brandWordmark {display:inline-flex;align-items:center;line-height:1;white-space:nowrap;color:#0B1F4D}
+.brandWordmark svg {display:block;height:1.15em;width:auto}
 .brandSerif {font-family:Georgia,"Times New Roman","Liberation Serif",serif}
 .brandSans {font-family:"Segoe UI",Arial,"Liberation Sans",sans-serif;font-size:.92em;letter-spacing:-.015em}
 .c .mast {font-size:24px}
@@ -965,11 +966,11 @@ button:disabled {
 .authDialog .brandFull {clear:both}
 @media (max-width:940px) {
  .c .mast {font-size:19px;padding-left:3px;padding-right:3px;gap:5px}
- .c .mast .brandMark {width:52px}
+ .c .mast .brandMark {width:68px}
 }
 @media (max-width:720px) {
  .c .mast {font-size:22px;padding:0;gap:8px}
- .c .mast .brandMark {width:55px}
+ .c .mast .brandMark {width:72px}
  .c .center .brandMark {width:96px}
  .c .avatar .brandMark,.c .turn .avatar .brandMark {width:22px;margin:0}
  .brandFull {width:172px;margin-bottom:8px}

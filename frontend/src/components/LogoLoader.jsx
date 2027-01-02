@@ -1,24 +1,17 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { LOGO_PATHS, LOGO_STROKE, LOGO_VIEWBOX } from "../lib/logo.mjs";
-import { LogoGradient, Wordmark, useLogoId } from "./Logo";
+import { useEffect, useRef } from "react";
+import {
+  LOGO_DRAW_PATHS,
+  LOGO_MARK_TRANSFORM,
+  LOGO_VIEWBOX,
+} from "../lib/logo.mjs";
+import { Wordmark, logoBody, logoDefs, useLogoId } from "./Logo";
 
 const START = 120;
 const DRAW = 1800;
 const HOLD = 650;
 const FADE = 350;
 const CYCLE = START + DRAW + HOLD + FADE;
-
-function colorAt(y) {
-  const t = Math.max(0, Math.min(1, (y - 4) / 92));
-  if (t <= 0.16) return "#FF9933";
-  if (t >= 0.84) return "#138808";
-  if (t >= 0.42 && t <= 0.58) return "#0B1F4D";
-  const a = t < 0.42 ? [255, 153, 51] : [11, 31, 77];
-  const b = t < 0.42 ? [11, 31, 77] : [19, 136, 8];
-  const f = t < 0.42 ? (t - 0.16) / 0.26 : (t - 0.58) / 0.26;
-  return "rgb(" + a.map((v, i) => Math.round(v + (b[i] - v) * f)).join(",") + ")";
-}
 
 function ease(t) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -27,11 +20,10 @@ function ease(t) {
 // size is the height of the mark in CSS pixels.
 export default function LogoLoader({ size = 28, className = "" }) {
   const id = useLogoId();
+  const maskId = id + "-mask";
   const svgRef = useRef(null);
-  const groupRef = useRef(null);
-  const dotRef = useRef(null);
-  const [reduced, setReduced] = useState(false);
   const small = size <= 36;
+  const ratio = 454 / 242;
 
   useEffect(() => {
     const media = typeof window.matchMedia === "function"
@@ -39,8 +31,8 @@ export default function LogoLoader({ size = 28, className = "" }) {
       : null;
     const svg = svgRef.current;
     const paths = [...svg.querySelectorAll("[data-loader-path]")];
-    const group = groupRef.current;
-    const dot = dotRef.current;
+    const group = svg.querySelector(".logoLoaderArt");
+    const dot = svg.querySelector(".logoLoaderDot");
     const word = svg.parentElement?.querySelector(".brandSplashWord");
     let frame = 0;
     let stopped = false;
@@ -59,7 +51,7 @@ export default function LogoLoader({ size = 28, className = "" }) {
     function start() {
       cancelAnimationFrame(frame);
       const reduce = Boolean(media?.matches);
-      setReduced(reduce);
+      svg.setAttribute("data-reduced-motion", reduce ? "true" : "false");
       if (reduce || paths.some((path) => typeof path.getTotalLength !== "function")) {
         showStatic();
         return;
@@ -90,7 +82,6 @@ export default function LogoLoader({ size = 28, className = "" }) {
         const point = paths[active].getPointAtLength(Math.max(0, Math.min(lengths[active], distance - offset)));
         dot.setAttribute("cx", String(point.x));
         dot.setAttribute("cy", String(point.y));
-        dot.setAttribute("fill", colorAt(point.y));
         dot.style.visibility = t < START + DRAW ? "visible" : "hidden";
         dot.setAttribute("opacity", String(Math.min(1, t / START)));
 
@@ -119,48 +110,36 @@ export default function LogoLoader({ size = 28, className = "" }) {
     };
   }, []);
 
+  const strokes = LOGO_DRAW_PATHS.map(
+    (p) =>
+      `<path data-loader-path="" class="logoLoaderPath" d="${p.d}" pathLength="100" stroke-dasharray="100 120" stroke-dashoffset="100" fill="none" stroke="#fff" stroke-width="${small ? 22 : 13}" stroke-linecap="round" stroke-linejoin="round"/>`,
+  ).join("");
+
   return (
     <svg
       ref={svgRef}
       className={"logoLoader " + className}
-      data-reduced-motion={reduced ? "true" : "false"}
+      data-reduced-motion="false"
       viewBox={LOGO_VIEWBOX}
-      width={Math.round(size * 1.74 * 100) / 100}
+      width={Math.round(size * ratio * 100) / 100}
       height={size}
-      fill="none"
       aria-hidden="true"
       focusable="false"
-    >
-      <LogoGradient id={id} />
-      <g ref={groupRef} className="logoLoaderArt">
-        <g
-          stroke={"url(#" + id + ")"}
-          strokeWidth={small ? 6.4 : LOGO_STROKE}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          {LOGO_PATHS.map((d, i) => (
-            <path
-              key={i}
-              data-loader-path=""
-              d={d}
-              pathLength="100"
-              strokeDasharray="100 120"
-              strokeDashoffset="100"
-              className="logoLoaderPath"
-            />
-          ))}
-        </g>
-        <circle ref={dotRef} className="logoLoaderDot" cx="6" cy="84" r={small ? 4.8 : 4.2} fill="#FF9933" />
-      </g>
-    </svg>
+      dangerouslySetInnerHTML={{
+        __html:
+          logoDefs(id, small) +
+          `<defs><mask id="${maskId}" maskUnits="userSpaceOnUse" x="421" y="135" width="454" height="242"><g transform="translate(420 134)">${strokes}</g></mask></defs>` +
+          `<g class="logoLoaderArt" mask="url(#${maskId})"><g transform="${LOGO_MARK_TRANSFORM}">${logoBody(id, small)}</g></g>` +
+          `<g transform="translate(420 134)"><circle class="logoLoaderDot" cx="10.7" cy="216.7" r="${small ? 5.2 : 4.4}" fill="#E9822E"/></g>`,
+      }}
+    />
   );
 }
 
 export function BrandSplash() {
   return (
     <div className="brandSplash" role="status" aria-live="polite">
-      <LogoLoader size={88} className="brandSplashMark" />
+      <LogoLoader size={96} className="brandSplashMark" />
       <div className="brandSplashWord" aria-hidden="true"><Wordmark /></div>
       <span className="brandSrOnly">Opening NyayaGPT…</span>
     </div>

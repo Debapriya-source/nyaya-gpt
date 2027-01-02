@@ -22,7 +22,7 @@ import { readFileSync, existsSync } from "node:fs";
 const { default: LogoMark, LogoFull, Wordmark } = await import("../src/components/Logo.jsx");
 const { default: LogoLoader, BrandSplash } = await import("../src/components/LogoLoader.jsx");
 const { default: Guide } = await import("../src/components/Guide.jsx");
-const { LOGO_PATHS } = await import("../src/lib/logo.mjs");
+const { LOGO_DRAW_PATHS } = await import("../src/lib/logo.mjs");
 
 const root = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root));
@@ -38,12 +38,12 @@ test("new brand renders in the app, welcome dialog and sign-up dialog", () => {
   assert.equal(mast.textContent.trim(), "NyayaGPT");
   assert.equal(view.container.querySelectorAll(".orbit").length, 0);
   assert.equal(view.container.querySelectorAll(".authDialog img[src='/brand/logo-full.svg']").length, 2);
-  const stops = [...mast.querySelectorAll("stop")].map((s) => s.getAttribute("stop-color"));
-  for (const color of ["#FF9933", "#0B1F4D", "#138808"]) assert.ok(stops.includes(color));
-  const ids = [...view.container.querySelectorAll("linearGradient")].map((g) => g.id);
+  const fills = [...mast.querySelectorAll("path")].map((p) => p.getAttribute("fill"));
+  assert.ok(fills.length > 4);
+  const ids = [...view.container.querySelectorAll("clipPath")].map((g) => g.id);
   assert.equal(new Set(ids).size, ids.length);
-  for (const g of view.container.querySelectorAll('svg[data-brand="nyaya-n"] g')) {
-    const ref = g.getAttribute("stroke").match(/url\(#(.+)\)/)[1];
+  for (const g of mast.querySelectorAll("[clip-path]")) {
+    const ref = g.getAttribute("clip-path").match(/url\(#(.+)\)/)[1];
     assert.ok(ids.includes(ref));
   }
 });
@@ -104,7 +104,7 @@ test("logo loader draws the N before the scales, loops, and respects reduced mot
     const dot = view.container.querySelector(".logoLoaderDot");
     const word = view.container.querySelector(".brandSplashWord");
     assert.equal(view.getByRole("status").textContent.includes("Opening NyayaGPT"), true);
-    assert.equal(paths().length, LOGO_PATHS.length);
+    assert.equal(paths().length, LOGO_DRAW_PATHS.length);
     await frame(450);
     assert.equal(paths()[0].style.visibility, "visible");
     assert.equal(paths()[1].style.visibility, "hidden");
