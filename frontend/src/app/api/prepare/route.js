@@ -153,9 +153,18 @@ export async function POST(request) {
     const result = validatePreparation(
       await jsonChat({ system: SYSTEM, data, signal, config, maxTokens: 1200 }),
     );
-    if (!result) return fallback();
+    if (!result) {
+      console.warn("Preparation returned unusable model output");
+      return fallback();
+    }
     return reply({ fallback: false, ...result });
-  } catch {
+  } catch (error) {
+    // Log only the error category; never the conversation or provider response.
+    const message = error?.message || "";
+    console.warn(
+      "Preparation failed:",
+      /^Provider responded \d+$/.test(message) ? message : error?.name || "unknown",
+    );
     return fallback();
   }
 }

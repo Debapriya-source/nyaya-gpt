@@ -38,10 +38,8 @@ export async function jsonChat({ system, data, signal, config = llmConfig(), max
       { role: "user", content: JSON.stringify(redactDeep(data)) },
     ],
   };
-  if (config.groq) {
-    body.reasoning_format = "hidden";
-    if (/gpt-oss/.test(config.model)) body.reasoning_effort = "low";
-  }
+  // GPT-OSS does not support reasoning_format; the final answer is read from content only.
+  if (config.groq && /gpt-oss/.test(config.model)) body.reasoning_effort = "low";
   const headers = { "Content-Type": "application/json" };
   if (config.apiKey) headers.Authorization = "Bearer " + config.apiKey;
   const response = await fetch(config.baseURL + "/chat/completions", {
