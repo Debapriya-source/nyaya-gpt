@@ -4,6 +4,7 @@ import LogoLoader from "./LogoLoader";
 import { useState, useEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 import { appendTurn, greeting, stripDisclaimer } from "../lib/chat.mjs";
+import { redactPII } from "../lib/redact.mjs";
 import Schemes from "./Schemes";
 import { ageFromDob } from "../lib/scheme-eligibility.mjs";
 import Checklist from "./Checklist";
@@ -324,7 +325,6 @@ function BotBubble({ children }) {
         <LogoMark small />
       </div>
       <div className="bot">
-        <div className="by">NyayaGPT</div>
         {children}
       </div>
     </div>
@@ -369,7 +369,7 @@ function Turn({ r }) {
             <Markdown text={stripDisclaimer(r.generated.answer)} />
           </div>
           {r.generated.note && <p className="small">{r.generated.note}</p>}
-          {r.generated.redacted && (
+          {r.generated.redacted && redactPII(r.question || "").redacted && (
             <p className="small privacyNote">
               Personal details like phone numbers were hidden before sending to
               the AI.
@@ -426,6 +426,29 @@ export default function Guide({
     setSeenFeedback(feedbackRequest);
     if (feedbackRequest) setFeedback({ returnFocus: feedbackRequest.returnFocus || null });
   }
+  // Track the actually visible viewport (iPhone Safari's bottom bar, keyboard)
+  // so the chat column and its composer never sit behind browser UI.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const root = document.documentElement;
+    const update = () => {
+      const h = vv ? vv.height : window.innerHeight;
+      if (h > 0) root.style.setProperty("--app-height", Math.round(h) + "px");
+      // Keep the page itself from being scrolled away when the keyboard opens.
+      if (vv && vv.offsetTop > 0 && window.scrollY !== 0) window.scrollTo(0, 0);
+    };
+    update();
+    vv?.addEventListener("resize", update);
+    vv?.addEventListener("scroll", update);
+    window.addEventListener("resize", update);
+    window.addEventListener("orientationchange", update);
+    return () => {
+      vv?.removeEventListener("resize", update);
+      vv?.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+      window.removeEventListener("orientationchange", update);
+    };
+  }, []);
   const questionInput = useRef(null);
   const modal = useRef(null);
   useEffect(() => {
@@ -915,7 +938,23 @@ export default function Guide({
           <LogoMark />
           <Wordmark />
         </button>
-        <FeedbackButton className="feedbackMobile" onClick={(el) => setFeedback({ returnFocus: el })} />
+        <div className="mobileTopActions">
+          <FeedbackButton className="feedbackMobile" onClick={(el) => setFeedback({ returnFocus: el })} />
+          <span className="mobileAccount">{account}</span>
+          {!signedIn && (
+            <button
+              type="button"
+              className="mobileClear"
+              aria-label="Clear session"
+              title="Clear session"
+              onClick={() => setDialog({ kind: "clear" })}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+              </svg>
+            </button>
+          )}
+        </div>
         <nav>
           {["Ask", "Schemes", "My matters"].map((n, i) => (
             <button

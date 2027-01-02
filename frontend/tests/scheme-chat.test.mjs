@@ -98,6 +98,9 @@ test("scheme chat answers from the scheme context and cites the official page", 
     assert.match(system, /Scheme name: BHARSHA/);
     assert.match(system, /Never invent eligibility/);
     assert.match(system, /age 30; state West Bengal; gender Man/);
+    assert.match(system, /Official scheme page: https:\/\/www\.myscheme\.gov\.in\/schemes\/bharsha/);
+    assert.doesNotMatch(system, /\[URL\]/);
+    assert.equal(out.at(-1).redacted, true);
     const user = sent.messages.at(-1).content;
     assert.doesNotMatch(user, /98765/);
     assert.equal(out.at(-1).redacted, true);

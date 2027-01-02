@@ -13,6 +13,9 @@ export const metadata = {
 };
 export const viewport = {
   themeColor: "#0B1F4D",
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
