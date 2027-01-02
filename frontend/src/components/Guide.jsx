@@ -2,8 +2,17 @@
 import LogoMark, { Wordmark } from "./Logo";
 import LogoLoader from "./LogoLoader";
 import { useState, useEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 import { appendTurn, greeting, stripDisclaimer } from "../lib/chat.mjs";
 import Schemes from "./Schemes";
+import Checklist from "./Checklist";
+import {
+  fallbackPreparation,
+  isLocalOnly,
+  mergePreparation,
+  needsPreparation,
+  preparationPayload,
+} from "../lib/prepare.mjs";
 import FeedbackDialog, { FeedbackButton } from "./Feedback";
 import { historyFromTurns } from "../lib/memory.mjs";
 import {
@@ -26,7 +35,7 @@ function Library({ records, open }) {
   const hits = records.filter(
     (r) =>
       (filter === "All" || (filter === "Archived") === r.closed) &&
-      [r.title, ...r.turns.map((t) => t.question), r.notes, ...r.steps]
+      [r.title, ...r.turns.map((t) => t.question), r.notes, ...(r.summary || []), ...r.steps]
         .join(" ")
         .toLowerCase()
         .includes(q.trim().toLowerCase()),
@@ -419,6 +428,72 @@ export default function Guide({
     if (dialog && !modal.current?.open) modal.current?.showModal();
   }, [dialog]);
   const seq = useRef(0);
+  const recordsRef = useRef(initial);
+  const prepJobs = useRef(new Map());
+  const [preparing, setPreparing] = useState([]);
+
+  function commit(next) {
+    recordsRef.current = next;
+    save(next);
+  }
+  function cancelPreparation(k) {
+    const job = prepJobs.current.get(k);
+    if (job) job.abort();
+    prepJobs.current.delete(k);
+    setPreparing((list) => (list.includes(k) ? list.filter((x) => x !== k) : list));
+  }
+  function updateRecord(k, fn) {
+    const list = recordsRef.current;
+    const found = list.find((r) => r.id === k);
+    if (!found) return;
+    const changed = fn(found);
+    if (!changed || changed === found) return;
+    const next = list.map((r) => (r.id === k ? changed : r));
+    commit(next);
+    persist(next, changed);
+  }
+  async function generatePreparation(record) {
+    const k = record.id;
+    const currentRecord = recordsRef.current.find((r) => r.id === k) || record;
+    cancelPreparation(k);
+    const payload = preparationPayload(currentRecord);
+    if (!payload.turns.length) {
+      updateRecord(k, fallbackPreparation);
+      return;
+    }
+    const controller = new AbortController();
+    prepJobs.current.set(k, controller);
+    setPreparing((list) => (list.includes(k) ? list : [...list, k]));
+    let data = null;
+    try {
+      const res = await fetch("/api/prepare", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(code.trim() ? { Authorization: "Bearer " + code.trim() } : {}),
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.any
+          ? AbortSignal.any([controller.signal, AbortSignal.timeout(25000)])
+          : controller.signal,
+      });
+      if (res.ok) {
+        const body = await res.json();
+        if (!body.fallback) data = body;
+      }
+    } catch {}
+    if (prepJobs.current.get(k) !== controller) return;
+    prepJobs.current.delete(k);
+    setPreparing((list) => list.filter((x) => x !== k));
+    updateRecord(k, (r) => (data ? mergePreparation(r, data) : fallbackPreparation(r)));
+  }
+  useEffect(() => {
+    const jobs = prepJobs.current;
+    return () => {
+      for (const job of jobs.values()) job.abort();
+      jobs.clear();
+    };
+  }, []);
   useEffect(() => {
     let timer;
     function renew() {
@@ -462,37 +537,57 @@ export default function Guide({
   }, [thread, page, pending]);
   function store(record) {
     const changed = { ...record };
-    const next = [changed, ...records.filter((r) => r.id !== record.id)];
-    save(next);
+    const next = [changed, ...recordsRef.current.filter((r) => r.id !== record.id)];
+    commit(next);
     persist(next, changed);
   }
   function patch(data) {
-    store({ ...current, ...data });
+    const found = recordsRef.current.find((r) => r.id === current?.id) || current;
+    store({ ...found, ...data });
   }
   function rename(record) {
     setName(record.title);
     setDialog({ kind: "rename", record });
   }
   function remove(target) {
-    const next = records.filter((r) => r.id !== target);
-    save(next);
+    cancelPreparation(target);
+    const next = recordsRef.current.filter((r) => r.id !== target);
+    commit(next);
     persist(next, null, target);
     if (chat === target) setChat(null);
     go(2);
   }
   function clearSession() {
-    save([]);
+    seq.current++;
+    for (const k of [...prepJobs.current.keys()]) cancelPreparation(k);
+    commit([]);
     persist([]);
     access("");
     clear(reset + 1);
     home();
   }
-  function append(turn) {
+  function append(turn, options = {}) {
     const k = thread?.id || crypto.randomUUID();
-    store(appendTurn(thread, turn, k));
+    const latest = thread
+      ? recordsRef.current.find((r) => r.id === thread.id)
+      : undefined;
+    if (thread && !latest) return;
+    const record = appendTurn(latest, turn, k);
+    store(record);
     setChat(k);
     edit((d) => (d.trim() === turn.question ? "" : d));
     questionInput.current?.focus();
+    if (turn.key === "hello" || !answers) return;
+    cancelPreparation(k);
+    if (turn.key === "danger" || turn.key === "fraud") {
+      updateRecord(k, fallbackPreparation);
+    } else if (turn.key === "schemes") {
+      // Schemes open the separate schemes page; no preparation needed.
+    } else if (options.skipPreparation) {
+      updateRecord(k, fallbackPreparation);
+    } else {
+      void generatePreparation(record);
+    }
   }
   async function ask(value) {
     const q = value.trim();
@@ -511,6 +606,7 @@ export default function Guide({
     edit("");
     let generated = null;
     let failedRequest = false;
+    let rateLimited = false;
     // When answers are enabled, the server's multi-act retrieval decides.
     // The access code is optional here: guests never type one. Danger and
     // fraud keep their local safety templates and are not sent.
@@ -607,6 +703,7 @@ export default function Guide({
               : "AI answer unavailable. Showing local guidance only.",
           );
         } else if (res.status === 429) {
+          rateLimited = true;
           failedRequest = true;
           warn("Too many questions in a short time. Showing local guidance only.");
         } else if (!res.body) {
@@ -730,9 +827,42 @@ export default function Guide({
       }
       wait(false);
     }
-    append({ question: q, key, evidence, ...(generated && { generated }) });
+    append(
+      { question: q, key, evidence, ...(generated && { generated }) },
+      { skipPreparation: rateLimited },
+    );
     if (failedRequest && !generated) edit((d) => d || q);
     if (key === "schemes") go(1);
+  }
+  function continueChat() {
+    const k = current.id;
+    stick.current = true;
+    // Render within the tap itself so mobile Safari allows the input to take focus.
+    flushSync(() => {
+      setChat(k);
+      edit("");
+      warn("");
+      go(0);
+    });
+    const resetScroll = () => {
+      window.scrollTo(0, 0);
+      for (const el of [
+        document.documentElement,
+        document.body,
+        document.querySelector("main"),
+        document.querySelector(".view"),
+        document.querySelector(".chatting"),
+      ]) {
+        if (el) el.scrollTop = 0;
+      }
+      if (logBox.current) logBox.current.scrollTop = logBox.current.scrollHeight;
+    };
+    resetScroll();
+    questionInput.current?.focus({ preventScroll: true });
+    requestAnimationFrame(() => {
+      if (!questionInput.current) return;
+      resetScroll();
+    });
   }
   const home = () => {
     setChat(null);
@@ -839,15 +969,7 @@ export default function Guide({
                 <h2>{current.title}</h2>
                 <div className="row">
                   {!current.closed && (
-                    <button
-                      className="action"
-                      onClick={() => {
-                        setChat(current.id);
-                        edit("");
-                        warn("");
-                        go(0);
-                      }}
-                    >
+                    <button className="action" onClick={continueChat}>
                       Continue chat
                     </button>
                   )}
@@ -871,22 +993,50 @@ export default function Guide({
                 </details>
                 <h2>Preparation checklist</h2>
                 <small>Personal reminders, not filing requirements</small>
-                {current.steps.map((s, i) => (
-                  <label className="task" key={s}>
-                    <input
-                      type="checkbox"
-                      checked={current.checks[i]}
-                      onChange={() =>
-                        patch({
-                          checks: current.checks.map((x, j) =>
-                            j === i ? !x : x,
-                          ),
-                        })
-                      }
-                    />
-                    <span>{s}</span>
-                  </label>
-                ))}
+                {preparing.includes(current.id) && (
+                  <p className="small subtle" role="status">
+                    Updating the checklist and summary from your conversation…
+                  </p>
+                )}
+                {!preparing.includes(current.id) &&
+                  current.prep?.status === "fallback" &&
+                  !current.turns.every((t) => t.key === "hello" || isLocalOnly(t)) && (
+                    <p className="small subtle" role="status">
+                      {current.prep.generated
+                        ? "The latest update from your conversation was unavailable. Your existing checklist and summary are unchanged."
+                        : "Could not create a checklist from this conversation. Showing general preparation steps instead."}
+                    </p>
+                  )}
+                {answers &&
+                  !preparing.includes(current.id) &&
+                  preparationPayload(current).turns.length > 0 &&
+                  (needsPreparation(current) || current.prep?.status === "fallback") && (
+                    <p>
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={() => void generatePreparation(current)}
+                      >
+                        Create checklist and summary from conversation
+                      </button>
+                    </p>
+                  )}
+                <Checklist
+                  key={current.id}
+                  record={current}
+                  update={(fn) => updateRecord(current.id, fn)}
+                />
+                {current.summary?.length > 0 && (
+                  <section className="conversationSummary" aria-label="From your conversation">
+                    <h2>From your conversation</h2>
+                    <small>AI-generated summary of key facts and open questions</small>
+                    <ul>
+                      {current.summary.map((s, i) => (
+                        <li key={i}>{s}</li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
                 <h2>Notes</h2>
                 <textarea
                   className="entry subtle"
@@ -951,8 +1101,8 @@ export default function Guide({
                         <button
                           className="outline"
                           key={a}
-                          onClick={() =>
-                            store({
+                          onClick={() => {
+                            updateRecord(thread.id, (thread) => ({
                               ...thread,
                               turns: [
                                 ...thread.turns.slice(0, -1),
@@ -966,8 +1116,11 @@ export default function Guide({
                                       : "Dishonest intent still matters. Note what you actually observed and when."),
                                 },
                               ],
-                            })
-                          }
+                            }));
+                            const updated = recordsRef.current.find((r) => r.id === thread.id);
+                            if (answers && updated && !isLocalOnly(updated.turns.at(-1)))
+                              void generatePreparation(updated);
+                          }}
                         >
                           {a}
                         </button>
@@ -1071,7 +1224,10 @@ export default function Guide({
                 this tab until cleared, closed or idle for 30 minutes. Before your
                 question and recent chat history are sent to the AI provider,
                 personal identifiers such as phone numbers, email addresses,
-                Aadhaar, PAN and similar IDs are hidden.
+                Aadhaar, PAN and similar IDs are hidden. After each answer, the
+                current conversation is also sent with the same identifiers hidden
+                to create that matter&apos;s checklist and summary, for both guests and
+                signed-in users. Your own notes are not sent.
                 Optional feedback, if you choose to send it, is stored privately
                 with basic browser and page information.
               </p>
@@ -1127,11 +1283,11 @@ export default function Guide({
                 if (dialog.kind === "rename") {
                   const title = name.trim();
                   if (title)
-                    store({
-                      ...dialog.record,
+                    updateRecord(dialog.record.id, (found) => ({
+                      ...found,
                       title: title.slice(0, 100),
                       renamed: true,
-                    });
+                    }));
                 } else if (dialog.kind === "delete") remove(dialog.id);
                 else clearSession();
               }}

@@ -17,6 +17,47 @@ export function answersConfigured(env = process.env) {
   return Boolean((apiKey || local) && code.length >= 20);
 }
 
+function redactDeep(value) {
+  if (typeof value === "string") return redactText(value);
+  if (Array.isArray(value)) return value.map(redactDeep);
+  if (value && typeof value === "object")
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redactDeep(v)]));
+  return value;
+}
+
+// Non-streaming JSON-mode completion using the same provider and model settings.
+export async function jsonChat({ system, data, signal, config = llmConfig(), maxTokens = 1200 }) {
+  const body = {
+    model: config.model,
+    temperature: 0.2,
+    max_completion_tokens: Math.min(maxTokens, 1200),
+    stream: false,
+    response_format: { type: "json_object" },
+    messages: [
+      { role: "system", content: system },
+      { role: "user", content: JSON.stringify(redactDeep(data)) },
+    ],
+  };
+  if (config.groq) {
+    body.reasoning_format = "hidden";
+    if (/gpt-oss/.test(config.model)) body.reasoning_effort = "low";
+  }
+  const headers = { "Content-Type": "application/json" };
+  if (config.apiKey) headers.Authorization = "Bearer " + config.apiKey;
+  const response = await fetch(config.baseURL + "/chat/completions", {
+    method: "POST",
+    cache: "no-store",
+    signal,
+    headers,
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw Error("Provider responded " + response.status);
+  const json = await response.json();
+  const content = json.choices?.[0]?.message?.content;
+  if (typeof content !== "string" || !content.trim()) throw Error("Empty provider response");
+  return JSON.parse(content.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""));
+}
+
 // Yields { type: "reasoning" | "token", text } from an SSE chat completion stream.
 export async function* streamChat({ messages, signal, config = llmConfig(), maxTokens = 900 }) {
   const body = {

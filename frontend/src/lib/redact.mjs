@@ -100,6 +100,32 @@ const NOT_NAMES = new Set(
 const HONORIFIC = "(?:Mr|Mrs|Ms|Miss|Mx|Shri|Sri|Smt|Shrimati|Sushri|Kumari|Km|Dr|Adv|Md|Mohd)\\.?";
 
 
+// Business, product and website names are context, not personal identifiers.
+const OBJECTS = new Set(
+  (
+    "startup start-up start-ups startups company company's business business's brand brand's " +
+    "domain domain's website website's site webpage web app application's app's product product's " +
+    "logo trademark trade-mark firm's shop's store store's organisation organisation's organization organization's " +
+    "firm enterprise channel blog page project venture book song movie film school college university " +
+    "scheme's city village street road country state file document event"
+  ).split(/\s+/),
+);
+
+const EXTRA_NOT_NAMES =
+  "taken available unavailable used using registered unregistered copied stolen occupied reserved booked " +
+  "different same similar wrong incorrect correct spelled spelt misspelt misspelled listed mentioned " +
+  "written printed shown displayed changed duplicate duplicated original famous common offensive " +
+  "applicable important valid invalid known unknown public private unique popular protected trademarked " +
+  "unfair ridiculous illegal theft fraud cheating copying founder cofounder co-founder unhappy happy " +
+  "curious interested concerned worried frustrated new building searching starting regarding " +
+  "relating concerning annoying sad angry upset shocked surprised disappointed helpless broke retired " +
+  "self-employed freelance freelancer entrepreneur student graduating applying considering hoping " +
+  "attempting receiving getting having launching creating running opening starting selling buying " +
+  "refusing requesting complaining asking wanting needing startup start-up brand domain website app " +
+  "product trademark existing free blocked spam harsh false true serious urgent genuine fake " +
+  "acceptable unacceptable possible impossible difficult easy hard";
+for (const w of EXTRA_NOT_NAMES.split(/\s+/)) NOT_NAMES.add(w);
+
 function cleanName(word) {
   return word.replace(/[.'-]+$/, "").toLowerCase();
 }
@@ -126,8 +152,22 @@ function redactNames(text, found) {
   const scan = (re, mode) => {
     for (const m of text.matchAll(re)) {
       const start = m.index + m[0].length;
+      const cue = m[0].trim().toLowerCase();
+      if (cue === "name is" || cue === "named" || cue === "my name is") {
+        const before = text.slice(0, m.index);
+        const previous = before.match(/([A-Za-z'’-]+)[\s-]+$/)?.[1]?.toLowerCase();
+        if (cue !== "my name is" && previous && (OBJECTS.has(previous) || OBJECTS.has(previous.replace(/['’]s$/, ""))))
+          continue;
+      }
       // Do not start inside an already replaced span.
       const rest = text.slice(start);
+      // A weak introduction followed by a description of a business or website.
+      if (
+        mode === "weak" &&
+        /^(?:i am|i'm|im|this is)$/.test(cue) &&
+        /^(?:[A-Za-z][\w-]*)(?:\s+[A-Z][\w-]*){0,2}(?:\s*,\s*|\s+(?:is|as)\s+|\s+[-–]\s+)(?:(?:my|our|the|a|an)\s+)?(?:startup|start-up|brand|company|business|domain|website|app|product|logo|trademark)\b/i.test(rest)
+      )
+        continue;
       const tokens = rest.split(/\s+/).slice(0, 4);
       if (!tokens.length || !tokens[0]) continue;
       const picked = [];
@@ -136,6 +176,10 @@ function redactNames(text, found) {
         const word = raw.replace(/[,;:?!()"']+$/, "").replace(/^["'(]+/, "");
         if (!word) break;
         if (!/^[A-Za-z\u0900-\u097F\u0980-\u09FF]/.test(word)) break;
+        // Domains and CamelCase brand names are not personal names.
+        if (/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?:[/:?#].*)?$/.test(word) && !/^(?:md|mohd|kr|km)\.$/i.test(word)) break;
+        if (/^https?:|^www\./i.test(word)) break;
+        if (mode === "weak" && /^[A-Z][a-z]+[A-Z]{2,}$/.test(word)) break;
         const cap = mode === "strong" ? false : true;
         if (!isNameWord(word, { capitalised: cap })) break;
         // Initials like "K." are fine; all-caps legal abbreviations are not names.
@@ -187,8 +231,15 @@ export function redactPII(input) {
     return replacement;
   };
 
-  // URLs (kept from the earlier helper; links can carry identifiers).
-  text = apply(text, /\bhttps?:\/\/[^\s<>"']+|\bwww\.[^\s<>"']+/gi, () => mark("URL", "[URL]"));
+  // Bare domains and website homepages are kept: they often name a business.
+  // Paths, queries, fragments and embedded credentials can identify a person
+  // (profile pages, shared documents, access tokens), so those URLs stay hidden.
+  text = apply(text, /\bhttps?:\/\/[^\s<>"']+|\bwww\.[^\s<>"']+/gi, (m) => {
+    const url = m.replace(/[.,;:!?)\]}]+$/, "");
+    const rest = url.replace(/^https?:\/\//i, "");
+    const homepage = /^[\p{L}\p{N}.-]+(?::\d+)?\/?$/u.test(rest);
+    return homepage ? null : mark("URL", "[URL]");
+  });
 
   // Email addresses.
   text = apply(

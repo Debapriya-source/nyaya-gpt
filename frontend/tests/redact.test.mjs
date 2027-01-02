@@ -307,3 +307,45 @@ test("topic classifier sends redacted text to the provider", async () => {
     globalThis.fetch = original;
   }
 });
+
+test("business names, domains and ordinary words are not treated as personal details", () => {
+  for (const s of [
+    "and this name is taken and I cannot use it now, so what can I do for this?",
+    "My startup name is Nyaya and someone copied it",
+    "The domain name is example.in",
+    "Someone registered nyaya.com before me",
+    "I wanted https://example.in but it was taken",
+    "See www.example.in.",
+    "I am Founder of a startup",
+    "I am Frustrated",
+    "This is Unfair",
+    "This is NyayaGPT",
+    "This is Nyaya, my startup",
+    "I started a company named Nyaya",
+  ]) {
+    const out = redactPII(s);
+    assert.equal(out.text, s, s);
+    assert.equal(out.redacted, false, s);
+  }
+});
+
+test("personal identifiers are still hidden alongside business and domain names", () => {
+  assert.equal(
+    r("My name is Rahul and my startup name is Nyaya"),
+    "My name is [NAME] and my startup name is Nyaya",
+  );
+  assert.equal(r("This is Rahul Sharma"), "This is [NAME]");
+  assert.equal(r("I am Priya"), "I am [NAME]");
+  assert.equal(
+    r("My profile is https://example.com/users/rahul"),
+    "My profile is [URL]",
+  );
+  assert.equal(
+    r("Open https://example.com/?token=secret123"),
+    "Open [URL]",
+  );
+  assert.equal(
+    r("example.in copied my site; mail me at person@example.com or 9876543210"),
+    "example.in copied my site; mail me at [EMAIL] or [PHONE]",
+  );
+});

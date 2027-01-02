@@ -1105,3 +1105,51 @@ button:disabled {
  .c aside .feedbackMobile {padding:6px 8px;font-size:12px}
  .c main:has(.chatting) aside .feedbackMobile {top:8px}
 }
+
+/* Conversation-based matter preparation */
+.checklist .taskRow {display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line)}
+.checklist .taskRow label.task {flex:1;min-width:0;border-bottom:0;overflow-wrap:anywhere}
+.checklist .task input {flex:0 0 auto}
+.checklist .taskActions {display:flex;gap:12px;flex:0 0 auto;align-items:center}
+.checklist .taskActions button {padding:6px 0;font-size:13px}
+.c .wide .checklist form.taskEdit {display:flex;flex-direction:column;gap:4px;margin:12px 0}
+.c .wide .checklist form.taskAdd {display:flex;gap:10px;align-items:center;margin:16px 0}
+.checklist form input {width:100%;min-width:0;font-size:16px}
+.checklist .taskAdd .outline {padding:10px 18px;border:1px solid var(--line);border-radius:9px}
+.checklist .taskAdd .outline:disabled {opacity:.5;cursor:default}
+.conversationSummary {margin-top:24px;padding:4px 18px 12px;background:#f7f7fb;border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
+.conversationSummary ul {margin:10px 0 0;padding-left:22px}
+.conversationSummary li {margin:6px 0;font-size:15px}
+@media(max-width:480px) {
+ .checklist .taskRow {gap:8px}
+ .checklist .taskActions {gap:8px}
+}
+
+/* Keep the composer reachable whenever a chat is shown, including on mobile. */
+.c .chatting > form {
+ position:sticky;
+ bottom:0;
+ flex:0 0 auto;
+ z-index:2;
+ margin-bottom:calc(6px + env(safe-area-inset-bottom,0px));
+}
+.c .chatting .chatScroll {-webkit-overflow-scrolling:touch}
+@media(max-width:720px) {
+ .c main:has(.chatting) .view:has(.chatting) {
+   flex:1 1 0;
+   height:auto;
+   min-height:0;
+   max-height:100%;
+ }
+ .c .chatting > form {display:block;visibility:visible}
+}
+
+
+@media(max-width:720px) {
+ .c .chatting {overflow-y:auto;overflow-x:hidden}
+}
+@media(max-width:480px) {
+ .checklist .taskRow {flex-wrap:wrap;gap:0 8px;padding-bottom:8px}
+ .checklist .taskRow label.task {flex:1 1 100%;padding-bottom:4px;min-width:0;width:100%}
+ .checklist .taskActions {padding-left:29px;gap:16px}
+}

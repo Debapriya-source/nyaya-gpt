@@ -233,7 +233,8 @@ test("How do I file an FIR? goes to /api/answer instead of the local hold", asyn
     await act(async () => {
       await new Promise((r) => setTimeout(r, 40));
     });
-    assert.equal(calls.length, 1);
+    assert.equal(calls.filter((u) => /\/api\/answer$/.test(u)).length, 1);
+    assert.equal(calls.filter((u) => /\/api\/prepare$/.test(u)).length, 1);
     assert.match(calls[0], /\/api\/answer$/);
     assert.match(view.container.textContent, /BNSS s\.173/);
     assert.doesNotMatch(view.container.textContent, /enough verified material/);
@@ -462,5 +463,158 @@ test("expanding a thinking panel scrolls to the bottom only if the reader was th
     globalThis.fetch = original;
     if (originalMedia === undefined) delete globalThis.matchMedia;
     else globalThis.matchMedia = originalMedia;
+  }
+});
+
+test("generated matter details preserve user changes and Continue chat restores and focuses the composer", async () => {
+  dom.window.scrollTo = () => {};
+  globalThis.window.scrollTo = () => {};
+  const original = globalThis.fetch;
+  let saved = [];
+  const prepareCalls = [];
+  globalThis.fetch = async (url, init) => {
+    if (String(url) === "/api/prepare") {
+      prepareCalls.push(JSON.parse(init.body));
+      return Response.json({
+        fallback: false,
+        steps: prepareCalls.length === 1
+          ? [
+              "Search for the startup name on ipindia.gov.in",
+              "Save screenshots of the copied brand",
+              "Contact NALSA on 15100 for legal aid",
+            ]
+          : [
+              "Search for the startup name on ipindia.gov.in",
+              "Save screenshots of the copied brand",
+              "List customers who confused the two businesses",
+            ],
+        summary: ["The user says their startup name was copied.", "Registration status is unknown."],
+      });
+    }
+    return new Response(ndjsonStream([{ type: "refuse", reason: "none" }]), { status: 200 });
+  };
+  const view = render(
+    createElement(Guide, {
+      cloud: true,
+      answers: true,
+      initial: [],
+      persist(records) { saved = records; },
+      idle() {},
+      signedIn: false,
+    }),
+  );
+  const click = async (el) => {
+    await act(async () => {
+      el.click();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+  };
+  const button = (name) =>
+    [...view.container.querySelectorAll("button")].find(
+      (b) => b.textContent.trim() === name || b.getAttribute("aria-label") === name,
+    );
+  const type = async (el, value) => {
+    await act(async () => {
+      const proto = el.tagName === "TEXTAREA"
+        ? dom.window.HTMLTextAreaElement.prototype
+        : dom.window.HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, "value").set.call(el, value);
+      el.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    });
+  };
+  const submit = async (el) => {
+    await act(async () => {
+      el.closest("form").dispatchEvent(
+        new dom.window.Event("submit", { bubbles: true, cancelable: true }),
+      );
+      await new Promise((r) => setTimeout(r, 10));
+    });
+  };
+  try {
+    await ask(view, "someone copied my startup name, what can I do");
+    await pause(40);
+    assert.equal(prepareCalls.length, 1);
+    await click([...view.container.querySelectorAll(".chatbar button")].find((b) => b.textContent.trim() === "Notes"));
+    assert.ok(view.getByText("From your conversation"));
+    const boxes = view.container.querySelectorAll('.checklist input[type="checkbox"]');
+    await click(boxes[0]);
+    const first = saved[0].steps[0];
+
+    await type(view.getByLabelText("Matter notes"), "My own notes");
+    await click(button("Edit step: Save screenshots of the copied brand"));
+    await type(view.getByLabelText("Edit checklist step"), "Save dated evidence");
+    await submit(view.getByLabelText("Edit checklist step"));
+    await click(button("Remove step: Contact NALSA on 15100 for legal aid"));
+    await type(view.getByLabelText("New checklist step"), "Ask my co-founder");
+    await submit(view.getByLabelText("New checklist step"));
+
+    await click(button("Continue chat"));
+    assert.ok(view.getByLabelText("Your question"));
+    assert.equal(document.activeElement, view.getByLabelText("Your question"));
+
+    await ask(view, "What documents should I collect for this?");
+    await pause(40);
+    assert.equal(prepareCalls.length, 2);
+    assert.equal(prepareCalls[1].turns.length, 2);
+    assert.ok(!JSON.stringify(prepareCalls[1]).includes("My own notes"));
+
+    await click([...view.container.querySelectorAll("aside nav button")].find((b) => b.textContent.includes("My matters")));
+    await click(view.container.querySelector(".matter"));
+    assert.equal(view.getByLabelText("Matter notes").value, "My own notes");
+    assert.equal(saved[0].notes, "My own notes");
+    assert.equal(saved[0].checks[saved[0].steps.indexOf(first)], true);
+    assert.ok(saved[0].steps.includes("Save dated evidence"));
+    assert.ok(saved[0].steps.includes("Ask my co-founder"));
+    assert.ok(saved[0].steps.includes("List customers who confused the two businesses"));
+    assert.ok(!saved[0].steps.includes("Contact NALSA on 15100 for legal aid"));
+
+    await click(button("Continue chat"));
+    assert.ok(view.container.querySelector(".chatting form"));
+    assert.equal(document.activeElement, view.getByLabelText("Your question"));
+  } finally {
+    cleanup();
+    globalThis.fetch = original;
+  }
+});
+
+test("a deleted matter is not recreated when its preparation request finishes", async () => {
+  dom.window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  const original = globalThis.fetch;
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  let saved = [];
+  globalThis.fetch = async (url) => {
+    if (String(url) === "/api/prepare") {
+      await gate;
+      return Response.json({ fallback: true });
+    }
+    return new Response(ndjsonStream([{ type: "refuse", reason: "none" }]), { status: 200 });
+  };
+  const view = render(createElement(Guide, {
+    cloud: true, answers: true, initial: [],
+    persist(records) { saved = records; },
+    idle() {}, signedIn: false,
+  }));
+  try {
+    await ask(view, "My phone was stolen");
+    await pause(30);
+    assert.equal(saved.length, 1);
+    // Clearing is covered through the guest session control.
+    await act(async () => {
+      [...view.container.querySelectorAll("button")].find((b) => b.textContent === "Clear session").click();
+    });
+    await act(async () => {
+      view.container.querySelector("dialog form").dispatchEvent(
+        new dom.window.Event("submit", { bubbles: true, cancelable: true }),
+      );
+    });
+    await act(async () => {
+      release();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    assert.equal(saved.length, 0);
+  } finally {
+    cleanup();
+    globalThis.fetch = original;
   }
 });
