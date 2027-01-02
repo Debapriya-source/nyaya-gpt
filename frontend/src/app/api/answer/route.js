@@ -5,7 +5,7 @@ import { getRecord, citeLabel, ACTS } from "../../../lib/corpus.mjs";
 import { searchLaws, rank } from "../../../lib/lawsearch.mjs";
 import {
   parseActSectionQuery,
-  searchRemoteLaws,
+  searchHybridLaws,
   mergeLawResults,
   formatRecordCiteLabel,
   extractCitedIds,
@@ -234,13 +234,17 @@ async function retrieveAllSources(queryText, memory, ip) {
   const explicitRemoteAct = parseActSectionQuery(effectiveQuery);
   const skipRemote = (local.exact || localTopScore >= 25) && !explicitRemoteAct;
 
-  let remote = { records: [], exact: false };
+  let remote = { records: [], exact: false, mode: "skipped" };
   if (!skipRemote) {
-    remote = await searchRemoteLaws(effectiveQuery, { limit: 6 });
+    const safeRemoteQuery = redactPII(effectiveQuery).text;
+    remote = await searchHybridLaws(safeRemoteQuery, { limit: 8, hydrateLocal: getRecord });
     if (!remote.records.length && memory.length && effectiveQuery === queryText) {
       const expanded = retrievalQuery(queryText, memory, { force: true });
       if (expanded !== queryText) {
-        remote = await searchRemoteLaws(expanded, { limit: 6 });
+        remote = await searchHybridLaws(redactPII(expanded).text, {
+          limit: 8,
+          hydrateLocal: getRecord,
+        });
       }
     }
   }
@@ -252,6 +256,7 @@ async function retrieveAllSources(queryText, memory, ip) {
     remoteExact: remote.exact,
     remoteRecords: remote.records,
     limit: 5,
+    query: effectiveQuery,
   });
 
   const records = [...merged.records];

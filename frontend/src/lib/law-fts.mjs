@@ -281,6 +281,177 @@ export function formatRecordCiteLabel(record) {
  * Ensures BNS/BNSS/BSA/Constitution exact & core criminal matches (like theft -> BNS s.303) stay #1,
  * while non-criminal/civil/IP/commercial/family/labour queries surface the right Central Acts.
  */
+
+const HYBRID_TIMEOUT_MS = 4500;
+const WANTS_DEF_RE = /\b(defin(e|ed|ition|itions)|meaning of|what does .* mean)\b/i;
+
+/**
+ * Pure Reciprocal Rank Fusion (RRF) across one or more ranked record lists.
+ * Each entry in rankedLists is { records: Array, weight?: number }.
+ * Down-weights generic "Definitions" sections unless the query explicitly asks for definitions.
+ */
+export function reciprocalRankFusion(
+  rankedLists = [],
+  { k = 50, limit = 8, wantsDefinition = false } = {},
+) {
+  const byId = new Map();
+  const scores = new Map();
+
+  for (const list of rankedLists) {
+    const records = Array.isArray(list?.records) ? list.records : [];
+    const weight = typeof list?.weight === "number" ? list.weight : 1.0;
+    for (let i = 0; i < records.length; i++) {
+      const r = records[i];
+      if (!r || !r.id) continue;
+      if (!byId.has(r.id)) byId.set(r.id, r);
+      else {
+        // Merge helpful metadata (e.g. semSimilarity / ftsRank) if missing on first seen
+        const prev = byId.get(r.id);
+        byId.set(r.id, {
+          ...r,
+          ...prev,
+          semSimilarity: Math.max(prev.semSimilarity || 0, r.semSimilarity || 0),
+          ftsRank: Math.max(prev.ftsRank || 0, r.ftsRank || 0),
+          rank: Math.max(prev.rank || 0, r.rank || 0),
+        });
+      }
+      scores.set(r.id, (scores.get(r.id) || 0) + weight / (k + i + 1));
+    }
+  }
+
+  const ranked = [...byId.entries()]
+    .map(([id, rec]) => {
+      const isDef = /^definitions?\b/i.test(rec.title || "");
+      const base = scores.get(id) || 0;
+      const rrf = isDef && !wantsDefinition ? base * 0.72 : base;
+      return { ...rec, rrfScore: rrf };
+    })
+    .sort((a, b) => {
+      if (b.rrfScore !== a.rrfScore) return b.rrfScore - a.rrfScore;
+      if ((b.semSimilarity || 0) !== (a.semSimilarity || 0))
+        return (b.semSimilarity || 0) - (a.semSimilarity || 0);
+      return (b.rank || 0) - (a.rank || 0);
+    })
+    .slice(0, limit);
+
+  return ranked;
+}
+
+function normalizeHybridRow(row, hydrateLocal) {
+  const semSim = typeof row.sem_similarity === "number" ? row.sem_similarity : 0;
+  const ftsRank = typeof row.fts_rank === "number" ? row.fts_rank : 0;
+  const rrfScore = typeof row.rrf_score === "number" ? row.rrf_score : 0;
+
+  if (row.source === "local" && typeof hydrateLocal === "function") {
+    const localRec = hydrateLocal(row.id);
+    if (localRec) {
+      return {
+        ...localRec,
+        ftsRank,
+        semSimilarity: semSim,
+        rrfScore,
+        rank: Math.max(ftsRank, semSim),
+        source: "local",
+      };
+    }
+  }
+
+  return {
+    ...normalizeRemoteRow(row),
+    ftsRank,
+    semSimilarity: semSim,
+    rrfScore,
+    rank: ftsRank > 0 ? ftsRank : semSim,
+    source: row.source || "indiacode",
+  };
+}
+
+/**
+ * Hybrid retrieval via the Supabase `hybrid-search` Edge Function (gte-small 384-d + Postgres FTS + RRF).
+ * - Explicit Act + Section queries still use the exact `lookup_law_section` RPC directly.
+ * - Falls back seamlessly to FTS-only `searchRemoteLaws` if the Edge Function errors or times out.
+ */
+export async function searchHybridLaws(
+  question,
+  {
+    limit = 8,
+    fetchImpl = fetch,
+    env = process.env,
+    timeoutMs = HYBRID_TIMEOUT_MS,
+    hydrateLocal = null,
+  } = {},
+) {
+  const { url, key } = supabasePublicConfig(env);
+  const headers = {
+    apikey: key,
+    Authorization: "Bearer " + key,
+    "Content-Type": "application/json",
+  };
+
+  // 1. Exact Act + Section lookup first (fast, deterministic)
+  try {
+    const explicit = parseActSectionQuery(question);
+    if (explicit) {
+      const res = await fetchImpl(url + "/rest/v1/rpc/lookup_law_section", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          p_act_query: explicit.actQuery,
+          p_section: explicit.section,
+          lim: Math.min(limit, 4),
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (res.ok) {
+        const rows = await res.json();
+        if (Array.isArray(rows) && rows.length) {
+          return { records: rows.map(normalizeRemoteRow), exact: true, mode: "exact" };
+        }
+      }
+    }
+  } catch {
+    // Fall through to hybrid/FTS
+  }
+
+  // 2. Hybrid Edge Function (single round trip: embed with gte-small + Postgres hybrid_search RPC)
+  const cleanQuery = typeof question === "string" ? question.replace(/\s+/g, " ").trim().slice(0, 500) : "";
+  if (!cleanQuery) return { records: [], exact: false, mode: "empty" };
+
+  const tsqExpr = buildFtsQuery(cleanQuery) || null;
+  try {
+    const res = await fetchImpl(url + "/functions/v1/hybrid-search", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        query: cleanQuery,
+        tsq_expr: tsqExpr,
+        limit,
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data?.records)) {
+        const records = data.records
+          .map((row) => normalizeHybridRow(row, hydrateLocal))
+          .filter((r) => r && r.id && r.text);
+        return {
+          records,
+          exact: false,
+          mode: "hybrid",
+          timing: data.timing || null,
+        };
+      }
+    }
+  } catch {
+    // Fall back to FTS-only RPC below
+  }
+
+  // 3. Fallback: FTS-only search_law RPC
+  const fallback = await searchRemoteLaws(cleanQuery, { limit, fetchImpl, env, timeoutMs });
+  return { ...fallback, mode: "fts-fallback" };
+}
+
 export function mergeLawResults({
   localExact = false,
   localRecords = [],
@@ -288,6 +459,7 @@ export function mergeLawResults({
   remoteExact = false,
   remoteRecords = [],
   limit = 5,
+  query = "",
 }) {
   const seen = new Set();
   const merged = [];
@@ -309,42 +481,86 @@ export function mergeLawResults({
     return { records: merged, weak: false };
   }
 
-  const remoteTopRank = remoteRecords[0]?.rank || 0;
+  const wantsDef = WANTS_DEF_RE.test(query || "");
+  const hasHybridSignals = remoteRecords.some(
+    (r) => typeof r?.semSimilarity === "number" && r.semSimilarity > 0,
+  );
+  const remoteTopFts = Math.max(
+    0,
+    ...remoteRecords.map((r) => (typeof r?.ftsRank === "number" ? r.ftsRank : r?.rank || 0)),
+  );
+  const remoteTopSim = Math.max(
+    0,
+    ...remoteRecords.map((r) => (typeof r?.semSimilarity === "number" ? r.semSimilarity : 0)),
+  );
 
   // Case 3: Strong local match (e.g. theft -> BNS s.303 scores ~84, FIR/murder/bail score 25+)
   if (localTopScore >= 25 && localRecords.length) {
     for (const r of localRecords.slice(0, 3)) push(r);
-    if (remoteTopRank >= 0.35) {
+    if (remoteTopFts >= 0.35 || remoteTopSim >= 0.82) {
       for (const r of remoteRecords.slice(0, 2)) push(r);
     }
     return { records: merged, weak: false };
   }
 
-  // Prefer substantive sections over giant "Definitions" sections unless user asks for definitions
+  // Case 4: Hybrid retrieval (FTS + semantic vector search).
+  // The SQL hybrid_search RPC has already fused keyword and vector ranks (RRF) and
+  // down-weighted Definitions sections, so keep its order. Only when the local BM25
+  // match is moderate (15-25) let local criminal/constitutional provisions join in.
+  if (hasHybridSignals && remoteRecords.length) {
+    // Substantive over Definitions: if the fused top hit is a Definitions section,
+    // move it just after the first substantive section of the same act (when present).
+    let orderedHybrid = remoteRecords;
+    if (!wantsDef && remoteRecords.length > 1 && /^definitions?\b/i.test(remoteRecords[0]?.title || "")) {
+      const sameAct = remoteRecords.findIndex(
+        (r, i) => i > 0 && r.act === remoteRecords[0].act && !/^definitions?\b/i.test(r.title || ""),
+      );
+      if (sameAct > 0) {
+        orderedHybrid = [...remoteRecords];
+        const [def] = orderedHybrid.splice(0, 1);
+        const [substantive] = orderedHybrid.splice(sameAct - 1, 1);
+        orderedHybrid.unshift(substantive, def);
+      }
+    }
+    for (const r of orderedHybrid) push(r);
+    if (localRecords.length && localTopScore >= 15) {
+      for (const r of localRecords.slice(0, 2)) push(r);
+    }
+
+    // Trigger gov web search fallback only when hybrid confidence is genuinely weak.
+    // gte-small cosine similarities are compressed (unrelated legal text ~0.80), so a
+    // semantic hit only counts as confident from 0.86 upward.
+    const strongHybrid =
+      remoteTopSim >= 0.81 ||
+      remoteTopFts >= 0.18 ||
+      (remoteTopSim >= 0.76 && remoteTopFts >= 0.08);
+    return { records: merged, weak: !strongHybrid };
+  }
+
+  // Case 5: Pure FTS remote Central Acts (e.g. FTS fallback or legacy callers)
   const orderedRemote = [...remoteRecords].sort((a, b) => {
-    const aDef = /^definitions?\b/i.test(a.title || "") ? 1 : 0;
-    const bDef = /^definitions?\b/i.test(b.title || "") ? 1 : 0;
+    const aDef = !wantsDef && /^definitions?\b/i.test(a.title || "") ? 1 : 0;
+    const bDef = !wantsDef && /^definitions?\b/i.test(b.title || "") ? 1 : 0;
     if (aDef !== bDef) return aDef - bDef;
     return (b.rank || 0) - (a.rank || 0);
   });
 
-  // Case 4: Remote Central Acts have a clear match (e.g. Trade Marks, NI Act, Consumer, IT Act)
-  if (remoteTopRank >= 0.12 && orderedRemote.length) {
+  if (remoteTopFts >= 0.12 && orderedRemote.length) {
     for (const r of orderedRemote.slice(0, 4)) push(r);
     if (localTopScore >= 15) {
       for (const r of localRecords.slice(0, 1)) push(r);
     }
-    return { records: merged, weak: remoteTopRank < 0.18 };
+    return { records: merged, weak: remoteTopFts < 0.18 };
   }
 
-  // Case 5: Moderate local match
+  // Case 6: Moderate local match
   if (localRecords.length && localTopScore >= 5) {
     for (const r of localRecords.slice(0, 3)) push(r);
     for (const r of remoteRecords.slice(0, 2)) push(r);
     return { records: merged, weak: localTopScore < 7 };
   }
 
-  // Case 6: Weak or no matches -> combine whatever we have and mark weak=true for gov web search fallback
+  // Case 7: Weak or no matches -> combine whatever we have and mark weak=true for gov web search fallback
   for (const r of remoteRecords.slice(0, 3)) push(r);
   for (const r of localRecords.slice(0, 2)) push(r);
   return { records: merged, weak: true };
