@@ -6,6 +6,8 @@ import { flushSync } from "react-dom";
 import { appendTurn, greeting, stripDisclaimer } from "../lib/chat.mjs";
 import { redactPII } from "../lib/redact.mjs";
 import Schemes from "./Schemes";
+import ChatSchemes from "./ChatSchemes";
+import { classifySchemeIntent } from "../lib/scheme-finder.mjs";
 import { ageFromDob } from "../lib/scheme-eligibility.mjs";
 import Checklist from "./Checklist";
 import {
@@ -358,7 +360,7 @@ function PendingTurn({ p }) {
     </article>
   );
 }
-function Turn({ r }) {
+function Turn({ r, onAskScheme, onSeeSchemes, disabled }) {
   return (
     <article className="turn chatTurn">
       <div className="userRow">
@@ -369,7 +371,9 @@ function Turn({ r }) {
         <>
           <Thinking text={r.generated.reasoning} ms={r.generated.reasoningMs} />
           <p className="small subtle aiLabel">
-            AI-generated from legal text — verify before relying on it
+{r.generated.schemeMatches?.kind === "direct"
+              ? "AI-generated — verify before relying on it"
+              : "AI-generated from legal text — verify before relying on it"}
           </p>
           <div className="generated">
             <Markdown text={stripDisclaimer(r.generated.answer)} />
@@ -391,12 +395,22 @@ function Turn({ r }) {
           Hi! How can I help? Ask about Indian law or explore government
           schemes.
         </p>
+      ) : r.key === "schemes" && r.schemeMatches ? (
+        <p>The AI answer is unavailable right now, but these schemes match your question.</p>
       ) : r.key === "schemes" ? (
         <p>Open Schemes to search programmes and check eligibility.</p>
       ) : (
         <Evidence r={r} />
       )}
       </BotBubble>
+      {(r.schemeMatches || r.generated?.schemeMatches) && (
+        <ChatSchemes
+          data={r.schemeMatches || r.generated.schemeMatches}
+          onAsk={onAskScheme}
+          onSeeAll={onSeeSchemes}
+          disabled={disabled}
+        />
+      )}
     </article>
   );
 }
@@ -441,6 +455,7 @@ export default function Guide({
     [pending, setPending] = useState(null),
     [name, setName] = useState("");
   const [feedback, setFeedback] = useState(null);
+  const [schemePrefill, setSchemePrefill] = useState(null);
   const [seenFeedback, setSeenFeedback] = useState(feedbackRequest);
   if (feedbackRequest !== seenFeedback) {
     setSeenFeedback(feedbackRequest);
@@ -691,6 +706,7 @@ export default function Guide({
     persist([]);
     access("");
     clear(reset + 1);
+    setSchemePrefill(null);
     home();
   }
   function append(turn, options = {}) {
@@ -732,12 +748,35 @@ export default function Guide({
     // Clear the composer straight away; it is restored if nothing gets answered.
     edit("");
     let generated = null;
+    let schemeMatches = null;
+    const finder = !thread?.scheme ? classifySchemeIntent(q) : { triggered: false };
+    if (finder.kind === "direct" && !["danger", "fraud"].includes(key) &&
+        (key === "schemes" || !/\b(?:fir|police|court|legal|laws?|rights?|bail|arrest\w*|theft|stolen|divorce|harassment|complaint|sections?|act|bns|bnss|bsa|ipc|crpc|dispute|evict\w*|landlord|tenant|terminated|dismissed|denied|rejected)\b/i.test(q)))
+      key = "schemes";
     let failedRequest = false;
     let acceptedRequest = false;
     let rateLimited = false;
     // When answers are enabled, the server's multi-act retrieval decides.
     // The access code is optional here: guests never type one. Danger and
     // fraud keep their local safety templates and are not sent.
+    // Danger stays local: only fetch free catalog matches for relevant support.
+    if (answers && key === "danger" && finder.triggered) {
+      try {
+        const token = signedIn && getAccessToken ? await getAccessToken() : null;
+        const res = await fetch("/api/answer", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(code.trim() ? { Authorization: "Bearer " + code.trim() } : {}),
+            ...(token ? { "X-Supabase-Authorization": "Bearer " + token } : {}),
+          },
+          body: JSON.stringify({ question: redactPII(q).text, dryRun: true }),
+          signal: AbortSignal.timeout(5000),
+        });
+        if (res.ok) schemeMatches = (await res.json()).schemeMatches || null;
+      } catch {}
+      if (ticket !== seq.current) return;
+    }
     if (answers && !["danger", "fraud"].includes(key)) {
       wait(true);
       const live = {
@@ -806,7 +845,7 @@ export default function Guide({
           history = historyFromTurns(
             (thread?.turns || []).filter((t) => !greeting(t.question)),
           );
-          if (history.length) {
+          if (history.length || finder.triggered || /^(?:and\s+)?(?:what|how) about\b/i.test(q)) {
             try {
               userToken = await getAccessToken();
             } catch {}
@@ -860,6 +899,7 @@ export default function Guide({
             if (!event || typeof event !== "object") throw new SyntaxError("Invalid answer event");
             if (event.type === "meta") {
               live.citations = event.citations || [];
+              if (event.schemeMatches) schemeMatches = event.schemeMatches;
               if (event.redacted) live.redacted = true;
             }
             else if (event.type === "reasoning") {
@@ -889,7 +929,10 @@ export default function Guide({
               live.shown = "";
               live.reasoning = "";
             }
-            else if (event.type === "done") finished = event;
+            else if (event.type === "done") {
+              finished = event;
+              if (event.schemeMatches) schemeMatches = event.schemeMatches;
+            }
             else if (event.type === "refuse") refused = true;
             else if (event.type === "fallback") {
               failed = true;
@@ -937,6 +980,7 @@ export default function Guide({
               reasoning: live.reasoning,
               reasoningMs: live.reasoningMs,
               ...((finished.redacted || live.redacted) && { redacted: true }),
+              ...(schemeMatches ? { schemeMatches } : {}),
             };
           }
           else if (!refused && (failed || live.answer || !finished)) {
@@ -965,7 +1009,7 @@ export default function Guide({
       setPending(null);
       wait(false);
     }
-    if (!generated && key === "other" && cloud && code.trim()) {
+    if (!generated && key === "other" && cloud && code.trim() && !finder.triggered) {
       wait(true);
       try {
         const res = await fetch("/api/topic", {
@@ -999,14 +1043,20 @@ export default function Guide({
       wait(false);
     }
     append(
-      { question: q, key, evidence, ...(generated && { generated }) },
+      {
+        question: q,
+        key,
+        evidence,
+        ...(generated && { generated }),
+        ...(!generated && schemeMatches ? { schemeMatches } : {}),
+      },
       { skipPreparation: rateLimited },
     );
     // The question is already in the conversation once the server accepts it.
     // Restore the draft only when the request itself could not be sent or was rejected.
     if (failedRequest && !generated && !acceptedRequest) edit((d) => d || q);
     else if (generated) edit((d) => (d.trim() === q ? "" : d));
-    if (key === "schemes" && !thread?.scheme) go(1);
+    if (key === "schemes" && !thread?.scheme && !answers) go(1);
   }
   function askAboutScheme(scheme, formProfile) {
     if (!scheme?.id) return;
@@ -1167,6 +1217,7 @@ export default function Guide({
             key={reset + (profileHint?.updated_at || "")}
             hint={profileHint}
             onAsk={askAboutScheme}
+            prefill={schemePrefill}
           />
         </div>
         {page === 2 && (
@@ -1209,7 +1260,16 @@ export default function Guide({
                 <details>
                   <summary>Conversation ({current.turns.length})</summary>
                   {current.turns.map((r, i) => (
-                    <Turn key={i} r={r} />
+                    <Turn
+                      key={i}
+                      r={r}
+                      onAskScheme={askAboutScheme}
+                      disabled={busy}
+                      onSeeSchemes={(filters) => {
+                        setSchemePrefill({ filters });
+                        go(1);
+                      }}
+                    />
                   ))}
                 </details>
                 <h2>Preparation checklist</h2>
@@ -1334,7 +1394,16 @@ export default function Guide({
                 >
                 <div role="log" aria-label="Conversation">
                   {(thread?.turns || []).map((r, i) => (
-                    <Turn key={i} r={r} />
+                    <Turn
+                      key={i}
+                      r={r}
+                      onAskScheme={askAboutScheme}
+                      disabled={busy}
+                      onSeeSchemes={(filters) => {
+                        setSchemePrefill({ filters });
+                        go(1);
+                      }}
+                    />
                   ))}
                 </div>
                 {pending && <PendingTurn p={pending} />}

@@ -225,7 +225,7 @@ export async function POST(request) {
           }));
       } catch (error) {
         lastError = error;
-        if (signal.aborted || /^Provider responded (401|403|429)$/.test(error?.message || "")) break;
+        if (error?.failoverExhausted || signal.aborted || /^Provider responded (401|403|429)$/.test(error?.message || "")) break;
       }
     }
     if (!result && title) {

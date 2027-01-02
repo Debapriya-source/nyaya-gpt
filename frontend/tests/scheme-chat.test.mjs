@@ -109,13 +109,14 @@ test("scheme chat answers from the scheme context and cites the official page", 
   }
 });
 
-test("invalid scheme context is rejected and ordinary scheme questions are still refused", async () => {
+test("invalid scheme context is rejected and ordinary scheme questions show scheme matches", async () => {
   const bad = await POST(post({ question: "Am I eligible?", scheme: { id: "no-such-scheme" } }));
   assert.equal(bad.status, 400);
-  const plain = await POST(post({ question: "Which government schemes can I apply for?" }));
-  const out = await events(plain);
-  assert.equal(out[0].type, "refuse");
-  assert.equal(out[0].reason, "schemes");
+  const plain = await POST(post({ question: "Which government schemes can I apply for?", dryRun: true }));
+  const out = await plain.json();
+  assert.ok(out.schemeMatches.schemes.length > 0);
+  const legacy = await POST(post({ question: "I don't want any schemes" }));
+  assert.equal((await events(legacy))[0].reason, "schemes");
 });
 
 test("guest scheme chat works from the official origin", async () => {

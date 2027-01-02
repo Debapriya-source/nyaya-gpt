@@ -1,4 +1,4 @@
-import { streamChat } from "./llm.mjs";
+import { streamChat, failoverStreamChat } from "./llm.mjs";
 
 const MARKER = "[[SEARCH]]";
 export const HISTORY_INSTRUCTION =
@@ -83,6 +83,7 @@ function abortableDelay(ms, signal) {
 export function retryingChat({ config, signal, requestSignal, maxTokens = 800 }) {
   let retried = false;
   let retryError = null;
+  let activeConfig = config;
 
   return {
     get retried() {
@@ -101,7 +102,31 @@ export function retryingChat({ config, signal, requestSignal, maxTokens = 800 })
         let collected = "";
         let emitted = false;
         try {
-          for await (const part of streamChat({ maxTokens, messages: current, config, signal })) {
+          let streamMessages = current;
+          const chatStream = activeConfig?.fallback
+            ? failoverStreamChat({
+                maxTokens,
+                get messages() { return streamMessages; },
+                config: activeConfig,
+                signal,
+                stage,
+                allowSearchMarker,
+                onFailover: () => { retried = true; },
+                fallbackContext: (error) => {
+                  retryError = error;
+                  activeConfig = config.fallback;
+                  if (["provider_400", "provider_413", "provider_422", "provider_context_limit"].includes(failureReason(error)))
+                    streamMessages = reducedMessages(messages, error);
+                },
+              })
+            : streamChat({ maxTokens, messages: current, config: activeConfig, signal });
+          for await (const part of chatStream) {
+            if (part.type === "reset") {
+              collected = "";
+              emitted = false;
+              yield part;
+              continue;
+            }
             if (part.type === "token") {
               collected += part.text;
               emitted = true;
@@ -116,6 +141,7 @@ export function retryingChat({ config, signal, requestSignal, maxTokens = 800 })
           const reason = failureReason(error);
           const canRetry =
             !retried &&
+            !error?.failoverExhausted &&
             !signal?.aborted &&
             !requestSignal?.aborted &&
             reason !== "provider_401" &&

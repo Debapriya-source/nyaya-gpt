@@ -57,7 +57,7 @@ function buildQuery(form, { category, level, offset }) {
   return "/api/schemes?" + params.toString();
 }
 
-export default function Schemes({ hint, onAsk } = {}) {
+export default function Schemes({ hint, onAsk, prefill } = {}) {
   const [form, setForm] = useState(() => initialForm(hint));
   const [submitted, setSubmitted] = useState(null);
   const [category, setCategory] = useState("All");
@@ -106,6 +106,27 @@ export default function Schemes({ hint, onAsk } = {}) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!prefill?.filters) return;
+    const f = prefill.filters;
+    const next = {
+      age: f.age !== undefined && f.age !== null ? String(f.age) : "",
+      state: STATES.includes(f.state) ? f.state : "",
+      gender: f.gender || "",
+      status: f.status || "",
+      income: f.income || "",
+      caste: f.caste || "",
+      disability: f.disability ?? "no",
+      q: f.q || "",
+    };
+    const timer = setTimeout(() => {
+      setForm(next);
+      runSearch(next, { nextCategory: "All", nextLevel: next.state ? "All" : "Central", offset: 0 });
+    }, 0);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefill]);
 
   function updateField(key, value) {
     setForm((prev) => ({ ...prev, [key]: value }));

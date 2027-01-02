@@ -1,4 +1,10 @@
 import { guestOriginAllowed } from "../../../lib/origin.mjs";
+import {
+  findSchemeMatches,
+  finderIntent,
+  loadFinderProfile,
+  schemeFinderContext,
+} from "../../../lib/scheme-finder-server.mjs";
 export { guestOriginAllowed };
 import { retrieve } from "../../../lib/retrieve.mjs";
 import { getRecord, citeLabel, ACTS } from "../../../lib/corpus.mjs";
@@ -216,7 +222,7 @@ function formatSourceBlock(r) {
   );
 }
 
-async function retrieveAllSources(queryText, memory, ip) {
+async function retrieveAllSources(queryText, memory, ip, allowSchemes = false) {
   let effectiveQuery = queryText;
   let local = searchLaws(effectiveQuery, 4);
   if (memory.length && local.mode !== "answer" && local.reason !== "schemes") {
@@ -238,7 +244,8 @@ async function retrieveAllSources(queryText, memory, ip) {
   }
 
   // Respect immediate safety/scheme/not-found refusals from local classifier
-  if (local.mode === "refuse" && ["danger", "fraud", "schemes", "not-found"].includes(local.reason)) {
+  if (local.mode === "refuse" && ["danger", "fraud", "schemes", "not-found"].includes(local.reason) &&
+      !(allowSchemes && local.reason === "schemes")) {
     return { refuse: local.reason, records: [], note: local.note, weak: false };
   }
 
@@ -519,7 +526,7 @@ async function answer(request) {
     "unknown";
   if (limited(ip)) return ndjson([{ type: "fallback" }], 429);
 
-  let question, history, schemeField;
+  let question, history, schemeField, dryRun;
   try {
     const raw = await readLimited(request);
     if (raw === null) return ndjson([{ type: "fallback" }], 413);
@@ -531,6 +538,7 @@ async function answer(request) {
     }
     ({ question, history } = payload ?? {});
     schemeField = payload?.scheme;
+    dryRun = payload?.dryRun === true;
     if (
       typeof question !== "string" ||
       !question.trim() ||
@@ -550,17 +558,41 @@ async function answer(request) {
   const schemeRequest = parseSchemeRequest(schemeField);
   if (schemeRequest?.error) return ndjson([{ type: "fallback", reason: "scheme" }], 400);
 
+  // Deterministic local matching; this never makes an extra model call.
+  let finder = null;
+  if (!schemeRequest && finderIntent(question, memory).triggered) {
+    const profile = userToken ? await loadFinderProfile(userToken) : {};
+    finder = findSchemeMatches(question, { profile, memory });
+  }
+  if (dryRun)
+    return Response.json({ schemeMatches: finder }, { headers: { "Cache-Control": "no-store" } });
+  const hasSchemes = Boolean(finder?.schemes.length);
+  const schemeEvent = hasSchemes ? { schemeMatches: finder } : {};
+
   // Keep the existing safety and jurisdiction checks in front of generation.
   const legacy = retrieve(question);
   if (schemeRequest && !["danger", "fraud"].includes(legacy.key))
     return answerSchemeQuestion({ request, scheme: schemeRequest.scheme, profile: schemeRequest.profile, question, memory, ip, config });
-  if (["danger", "fraud", "schemes"].includes(legacy.key))
+  if (["danger", "fraud"].includes(legacy.key))
+    return ndjson([{ type: "refuse", reason: legacy.key, ...(legacy.key === "danger" ? schemeEvent : {}) }]);
+  if (legacy.key === "schemes" && !hasSchemes)
     return ndjson([{ type: "refuse", reason: legacy.key }]);
 
-  const found = await retrieveAllSources(question, memory, ip);
+  const mixedLegal =
+    /\b(?:fir|police|court|legal|laws?|rights?|bail|arrest\w*|theft|stolen|divorce|harassment|complaint|sections?|act|bns|bnss|bsa|ipc|crpc|dispute|evict\w*|landlord|tenant|terminated|dismissed|denied|rejected)\b/i.test(question);
+  const schemeOnly = hasSchemes && finder.kind === "direct" && !mixedLegal;
+  let found = schemeOnly
+    ? { refuse: null, records: [], note: null, weak: false }
+    : await retrieveAllSources(question, memory, ip, hasSchemes);
+  if (hasSchemes) {
+    if (["danger", "fraud"].includes(found.refuse))
+      return ndjson([{ type: "refuse", reason: found.refuse, ...(found.refuse === "danger" ? schemeEvent : {}) }]);
+    const legal = found.records.slice(0, 3);
+    found = { ...found, refuse: null, records: legal };
+  }
   if (found.refuse) return ndjson([{ type: "refuse", reason: found.refuse }]);
   const records = found.records;
-  if (!records.length) return ndjson([{ type: "refuse", reason: "none" }]);
+  if (!records.length && !hasSchemes) return ndjson([{ type: "refuse", reason: "none" }]);
 
   const byId = new Map(records.map((r) => [r.id, r]));
   const buildSources = (list) => {
@@ -575,7 +607,7 @@ async function answer(request) {
     return sourceBlocks.join("\n\n");
   };
   const sources = buildSources(records);
-  const canSignal = !found.searched && govSearchConfig().enabled;
+  const canSignal = !hasSchemes && !found.searched && govSearchConfig().enabled;
 
   const redactedTypes = new Set();
   const redact = (text) => {
@@ -596,6 +628,7 @@ async function answer(request) {
         (records.some((r) => r.act === "Consumer Protection Act, 2019")
           ? " For consumer matters, do not refer to intellectual property offices or portals. Do not name any website or procedure that is not supported by the supplied texts."
           : "") +
+        (hasSchemes ? schemeFinderContext(finder) : "") +
         "\n\nTexts:\n" +
         sources,
     },
@@ -624,6 +657,7 @@ async function answer(request) {
       const send = (event) => controller.enqueue(encoder.encode(line(event)));
       send({
         type: "meta",
+        ...schemeEvent,
         citations: records.map((r) => citation(r)),
         showReasoning: config.showReasoning,
         ...(found.note && found.note !== "unmapped-ipc" ? { note: found.note } : {}),
@@ -771,6 +805,7 @@ async function answer(request) {
           if (!keepIds.length) keepIds = records.map((r) => r.id);
           send({
             type: "done",
+            ...schemeEvent,
             answer: answer.slice(0, 4000),
             citations: keepIds.map((id) => citation(byId.get(id))),
             reasoningMs: reasoning ? (firstToken || Date.now()) - started : 0,
