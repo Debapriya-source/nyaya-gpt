@@ -969,7 +969,7 @@ export default function Guide({
                 </button>
               </div>
             </form>
-            {!thread && (
+            {!thread && !pending && (
               <div className="suggest">
                 {[
                   "Someone took my phone",

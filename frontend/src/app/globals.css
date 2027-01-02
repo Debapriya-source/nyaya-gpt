@@ -854,3 +854,8 @@ button:disabled {
   .c .chatting .send {width:34px;height:34px}
   .chatScroll {padding-bottom:8px}
 }
+@media (max-width: 720px) {
+  /* The preview-host sign-in note wraps onto several lines; keep it off the chat screen. */
+  .c .view:has(.chatting) > header .originNote {display:none}
+  .c .view:has(.chatting) > header {flex-wrap:nowrap;gap:10px}
+}
