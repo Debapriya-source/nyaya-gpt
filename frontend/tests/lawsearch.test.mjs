@@ -47,3 +47,15 @@ test("markdown parser keeps bold, lists and paragraphs as data", () => {
   assert.equal(blocks[1].ordered, false);
   assert.equal(blocks[2].ordered, true);
 });
+
+test("the core provision ranks first for everyday offence questions", () => {
+  const top = (q) => searchLaws(q).ids?.[0];
+  assert.equal(top("What is the punishment for theft?"), "BNS:303");
+  assert.equal(top("theft"), "BNS:303");
+  assert.equal(top("what is the punishment for cheating"), "BNS:318");
+  assert.equal(top("punishment for robbery"), "BNS:309");
+  assert.equal(top("punishment for defamation"), "BNS:356");
+  // Earlier expectations still hold.
+  assert.equal(top("punishment for murder"), "BNS:103");
+  assert.equal(top("phone stolen"), "BNS:303");
+});

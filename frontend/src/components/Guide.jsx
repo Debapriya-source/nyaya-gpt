@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
-import { appendTurn, greeting } from "../lib/chat.mjs";
+import { appendTurn, greeting, stripDisclaimer } from "../lib/chat.mjs";
 import Schemes from "./Schemes";
 import {
   retrieve,
@@ -255,12 +255,24 @@ const citeLabel = (c) =>
     : c.act
       ? c.act + " §" + c.number
       : "BNS §" + c.id);
-function Thinking({ text, streaming, ms }) {
+function Thinking({ text, live, ms }) {
+  // Open while the model is thinking; collapsed once the answer starts.
+  // The reader can still expand or collapse it by clicking.
+  const [open, setOpen] = useState(Boolean(live));
+  const wasLive = useRef(Boolean(live));
+  useEffect(() => {
+    if (wasLive.current && !live) setOpen(false);
+    wasLive.current = Boolean(live);
+  }, [live]);
   if (!text) return null;
   return (
-    <details className="thinking" open={streaming || undefined}>
+    <details
+      className="thinking"
+      open={open}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
       <summary>
-        {streaming
+        {live
           ? "Thinking…"
           : "Thought for " + Math.max(1, Math.round((ms || 0) / 1000)) + "s"}
       </summary>
@@ -307,7 +319,7 @@ function PendingTurn({ p }) {
         <div className="user">{p.question}</div>
       </div>
       <BotBubble>
-        <Thinking text={p.reasoning} streaming />
+        <Thinking text={p.reasoning} live={!p.answer} ms={p.reasoningMs} />
         {!p.answer && !p.reasoning && (
           <div className="typing" aria-label="NyayaGPT is typing">
             <span />
@@ -317,7 +329,7 @@ function PendingTurn({ p }) {
         )}
         {p.answer && (
           <div className="generated">
-            <Markdown text={p.answer} />
+            <Markdown text={stripDisclaimer(p.answer)} />
           </div>
         )}
       </BotBubble>
@@ -338,7 +350,7 @@ function Turn({ r }) {
             AI-generated from legal text — verify before relying on it
           </p>
           <div className="generated">
-            <Markdown text={r.generated.answer} />
+            <Markdown text={stripDisclaimer(r.generated.answer)} />
           </div>
           {r.generated.note && <p className="small">{r.generated.note}</p>}
           <Citations citations={r.generated.citations} />
@@ -460,7 +472,7 @@ export default function Guide({
     const k = thread?.id || crypto.randomUUID();
     store(appendTurn(thread, turn, k));
     setChat(k);
-    edit("");
+    edit((d) => (d.trim() === turn.question ? "" : d));
     questionInput.current?.focus();
   }
   async function ask(value) {
@@ -476,13 +488,65 @@ export default function Guide({
     let key = evidence.key;
     const ticket = ++seq.current;
     warn("");
+    // Clear the composer straight away; it is restored if nothing gets answered.
+    edit("");
     let generated = null;
+    let failedRequest = false;
     // When answers are enabled, the server's multi-act retrieval decides.
     // The access code is optional here: guests never type one. Danger and
     // fraud keep their local safety templates and are not sent.
     if (answers && !["danger", "fraud"].includes(key)) {
       wait(true);
-      const live = { question: q, answer: "", reasoning: "", citations: [], started: Date.now() };
+      const live = {
+        question: q,
+        answer: "",
+        shown: "",
+        reasoning: "",
+        citations: [],
+        started: Date.now(),
+      };
+      // Providers often deliver the whole reply in a burst. Reveal it
+      // progressively (fast, a few frames) so the reply visibly types.
+      let frame = 0;
+      let waiters = [];
+      const animate =
+        typeof requestAnimationFrame === "function" &&
+        !(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
+      const publish = () => setPending({ ...live, answer: live.shown });
+      const step = () => {
+        frame = 0;
+        if (ticket !== seq.current) {
+          const stale = waiters;
+          waiters = [];
+          stale.forEach((w) => w());
+          return;
+        }
+        const behind = live.answer.length - live.shown.length;
+        if (behind > 0) {
+          // Catch up faster when far behind, so the reveal never lags by more than ~0.5s.
+          const n = Math.max(2, Math.ceil(behind / 12));
+          live.shown = live.answer.slice(0, live.shown.length + n);
+        }
+        publish();
+        if (live.shown.length < live.answer.length) frame = requestAnimationFrame(step);
+        else {
+          const done = waiters;
+          waiters = [];
+          done.forEach((w) => w());
+        }
+      };
+      const kick = () => {
+        if (!animate) {
+          live.shown = live.answer;
+          publish();
+        } else if (!frame) frame = requestAnimationFrame(step);
+      };
+      live.reveal = () =>
+        new Promise((resolve) => {
+          if (!animate || live.shown.length >= live.answer.length) return resolve();
+          waiters.push(resolve);
+          kick();
+        });
       setPending(live);
       try {
         const history = (thread?.turns || [])
@@ -500,7 +564,15 @@ export default function Guide({
         });
         if (ticket !== seq.current) return;
         if (res.status === 403) {
-          warn("Access code not accepted. Showing local guidance only.");
+          failedRequest = true;
+          warn(
+            code.trim()
+              ? "Access code not accepted. Showing local guidance only."
+              : "AI answer unavailable. Showing local guidance only.",
+          );
+        } else if (res.status === 429) {
+          failedRequest = true;
+          warn("Too many questions in a short time. Showing local guidance only.");
         } else if (!res.body) {
           throw Error();
         } else {
@@ -513,11 +585,14 @@ export default function Guide({
           const handle = (event) => {
             if (event.type === "meta") live.citations = event.citations || [];
             else if (event.type === "reasoning") live.reasoning += event.text || "";
-            else if (event.type === "token") live.answer += event.text || "";
+            else if (event.type === "token") {
+              live.answer += event.text || "";
+              kick();
+            }
             else if (event.type === "done") finished = event;
             else if (event.type === "refuse") refused = true;
             else if (event.type === "fallback") failed = true;
-            setPending({ ...live });
+            if (event.type !== "token") publish();
           };
           for (;;) {
             const { done, value } = await reader.read();
@@ -529,20 +604,34 @@ export default function Guide({
             if (ticket !== seq.current) return;
           }
           if (buffer.trim()) handle(JSON.parse(buffer));
-          if (finished && typeof finished.answer === "string")
+          if (finished && typeof finished.answer === "string") {
+            const clean = stripDisclaimer(finished.answer);
+            // Keep what was streamed if it matches; otherwise show the final text.
+            if (stripDisclaimer(live.answer).trim() !== clean.trim()) {
+              live.answer = clean;
+              live.shown = clean;
+            } else live.answer = stripDisclaimer(live.answer);
+            live.reasoningMs = finished.reasoningMs || Date.now() - live.started;
             generated = {
-              answer: finished.answer,
+              answer: clean,
               citations: Array.isArray(finished.citations) ? finished.citations : [],
               reasoning: live.reasoning,
-              reasoningMs: finished.reasoningMs || Date.now() - live.started,
+              reasoningMs: live.reasoningMs,
             };
-          else if (!refused && (failed || live.answer))
+          }
+          else if (!refused && (failed || live.answer)) {
+            failedRequest = true;
             warn("AI answer unavailable. Showing local guidance only.");
+          }
         }
       } catch {
         if (ticket !== seq.current) return;
+        failedRequest = true;
         warn("AI answer unavailable. Showing local guidance only.");
       }
+      // Let the progressive reveal finish so the end of the reply is not skipped.
+      if (generated && live.reveal) await live.reveal();
+      if (ticket !== seq.current) return;
       setPending(null);
       wait(false);
     }
@@ -580,6 +669,7 @@ export default function Guide({
       wait(false);
     }
     append({ question: q, key, evidence, ...(generated && { generated }) });
+    if (failedRequest && !generated) edit((d) => d || q);
     if (key === "schemes") go(1);
   }
   const home = () => {
@@ -754,7 +844,9 @@ export default function Guide({
             {thread || pending ? (
               <>
                 <div className="chatbar">
-                  <strong>{thread?.title || "New conversation"}</strong>
+                  <strong title={thread?.title || "New conversation"}>
+                    {thread?.title || "New conversation"}
+                  </strong>
                   {thread && (
                     <>
                       <button className="link" onClick={() => rename(thread)}>
@@ -846,7 +938,7 @@ export default function Guide({
             >
               <textarea
                 className="entry"
-                rows={3}
+                rows={thread || pending ? 1 : 3}
                 maxLength={800}
                 placeholder={
                   thread ? "Ask another question…" : "What’s on your mind?"

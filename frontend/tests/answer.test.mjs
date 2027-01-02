@@ -230,3 +230,84 @@ test("provider config falls back from LLM_* to GROQ_* and the default model", ()
   assert.equal(answersConfigured({ NYAYA_ACCESS_CODE: CODE }), false);
   assert.equal(answersConfigured({ LLM_API_KEY: "l", NYAYA_ACCESS_CODE: "short" }), false);
 });
+
+function guestPost(body, headers = {}) {
+  return new Request("http://localhost/api/answer", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-forwarded-for": "10.1.0." + ++ip,
+      ...headers,
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+test("guest requests need an Origin or Referer from the app itself", async () => {
+  const original = globalThis.fetch;
+  let called = 0;
+  globalThis.fetch = async () => {
+    called++;
+    return sse([delta({ content: "Theft is defined in BNS s.303." })]);
+  };
+  try {
+    for (const headers of [{}, { origin: "https://evil.example" }, { referer: "https://vercel.app.evil.example/" }]) {
+      const res = await POST(guestPost({ question: "What is theft?" }, headers));
+      assert.equal(res.status, 403);
+    }
+    assert.equal(called, 0);
+    for (const headers of [
+      { origin: "https://nyayagpt.debapriyadas.com" },
+      { origin: "https://nyaya-gpt-v3-abc123.vercel.app" },
+      { referer: "http://localhost:3000/" },
+    ]) {
+      const res = await POST(guestPost({ question: "What is theft?" }, headers));
+      assert.equal(res.status, 200);
+    }
+    assert.equal(called, 3);
+    // The access-code path does not need an Origin header.
+    const res = await POST(post({ question: "What is theft?" }));
+    assert.equal(res.status, 200);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("rejects an over-long question and caps output tokens", async () => {
+  const original = globalThis.fetch;
+  let sent;
+  globalThis.fetch = async (url, init) => {
+    sent = JSON.parse(init.body);
+    return sse([delta({ content: "Theft is defined in BNS s.303." })]);
+  };
+  try {
+    const res = await POST(post({ question: "theft ".repeat(140) }));
+    assert.equal(res.status, 400);
+    assert.deepEqual(await events(res), [{ type: "fallback" }]);
+    assert.equal(sent, undefined);
+    await POST(post({ question: "What is theft?" }));
+    assert.ok(sent.max_completion_tokens <= 800);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("drops the model's trailing disclaimer from the stream and the final answer", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () =>
+    sse([
+      delta({ content: "Theft is punishable under BNS s.303. " }),
+      delta({ content: "\n\nGeneral info" }),
+      delta({ content: "rmation only, not" }),
+      delta({ content: " legal advice." }),
+    ]);
+  try {
+    const out = await events(await POST(post({ question: "What is theft?" })));
+    const streamed = out.filter((e) => e.type === "token").map((e) => e.text).join("");
+    assert.doesNotMatch(streamed, /general information only/i);
+    assert.match(streamed, /Theft is punishable under BNS s\.303\./);
+    assert.equal(out.at(-1).answer, "Theft is punishable under BNS s.303.");
+  } finally {
+    globalThis.fetch = original;
+  }
+});

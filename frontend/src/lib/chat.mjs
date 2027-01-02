@@ -36,3 +36,11 @@ export function appendTurn(previous, turn, id) {
       : {}),
   };
 }
+
+// The model sometimes ends with the disclaimer that the reply footer already shows.
+const DISCLAIMER_TAIL =
+  /[\s*_(\[]*general information only,?\s*not legal advice[.!]?[\s*_)\]]*$/i;
+
+export function stripDisclaimer(text) {
+  return typeof text === "string" ? text.replace(DISCLAIMER_TAIL, "").trimEnd() : text;
+}

@@ -827,3 +827,30 @@ button:disabled {
   .c main:has(.chatting) {display:flex;flex-direction:column;height:100dvh;overflow:hidden}
   .c main:has(.chatting) aside {flex:0 0 auto}
 }
+/* Chat polish: give the message list most of the screen. */
+.c .view:has(.chatting) {height:100dvh;min-height:0;overflow:hidden}
+.c .view:has(.chatting) > header {padding-top:12px;padding-bottom:12px;flex:0 0 auto}
+.c .view:has(.chatting) > footer {padding:6px 14px;font-size:13px;flex:0 0 auto}
+.c .chatting .chatbar {flex-wrap:nowrap;padding:8px 0;gap:10px}
+.c .chatting .chatbar strong {flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.c .chatting .chatbar button {flex:0 0 auto;white-space:nowrap}
+.c .chatting .chatInfo {margin:6px 0 2px;font-size:12px}
+.c .chatting form {padding:10px 14px 8px;margin-top:6px;border-radius:18px}
+.c .chatting textarea {height:44px;min-height:44px;resize:none}
+.c .chatting .send {width:38px;height:38px;font-size:20px}
+.c .chatting > details.small {margin:4px 0 2px}
+.thinking summary,.citations summary {cursor:pointer}
+@media (max-width:720px) {
+  .c main:has(.chatting) aside {padding:8px 4% 6px}
+  .c main:has(.chatting) .mast {margin:0 0 4px}
+  .c main:has(.chatting) aside nav button {padding:6px 8px}
+  .c .view:has(.chatting) > header {padding:8px 5%}
+  .c .chatting {width:94%}
+  .c .chatting .chatbar {padding:6px 0;font-size:13px}
+  .c .chatting .chatInfo,.c .chatting > details.small,.c .view:has(.chatting) > footer {display:none}
+  .c .chatting form {padding:6px 10px 6px;margin:4px 0 6px;border-radius:16px}
+  .c .chatting textarea {height:38px;min-height:38px}
+  .c .chatting form .row small {font-size:11px}
+  .c .chatting .send {width:34px;height:34px}
+  .chatScroll {padding-bottom:8px}
+}

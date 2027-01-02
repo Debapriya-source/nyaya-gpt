@@ -149,6 +149,15 @@ export function rank(query, limit = 4) {
       score *= 1.8;
     if (/\bmurder\b/.test(q) && title === "punishment for murder") score *= 1.5;
     if (/\brape\b/.test(q) && title === "punishment for rape") score *= 1.5;
+    // A title made only of the question's own words ("Theft", "Punishment for
+    // murder") names the core provision; a long title that merely mentions the
+    // offence ("... with intent to commit theft") is usually a narrower one.
+    const titleWords = [...d.title];
+    if (titleWords.length) {
+      const covered = titleWords.filter((w) => words.includes(w)).length;
+      if (covered === titleWords.length) score *= titleWords.length === 1 ? 2.2 : 1.5;
+      else score *= 0.6 + 0.4 * (covered / titleWords.length);
+    }
     scored.push({ id: d.r.id, score });
   }
   return scored.sort((a, b) => b.score - a.score).slice(0, limit);

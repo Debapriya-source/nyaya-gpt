@@ -117,7 +117,13 @@ test("streams an answer into one bot bubble with thinking and citations", async 
     await act(async () => {
       await new Promise((r) => setTimeout(r, 30));
     });
-    assert.match(view.container.textContent, /Thinking/);
+    // The answer has started, so the reasoning panel is collapsed but still present.
+    assert.match(view.container.textContent, /Thought for/);
+    const panel = view.container.querySelector("details.thinking");
+    assert.ok(panel);
+    assert.equal(panel.open, false);
+    assert.equal(view.getByLabelText("Your question").value, "");
+    assert.equal(view.getByLabelText("Ask Nyaya").disabled, true);
     assert.match(view.container.textContent, /Check the theft provision/);
     assert.match(view.container.textContent, /Report the theft/);
     assert.doesNotMatch(view.container.textContent, /to the police/);
@@ -142,6 +148,13 @@ test("streams an answer into one bot bubble with thinking and citations", async 
     });
     assert.match(section.textContent, /Whoever, intending to take dishonestly/);
     assert.match(bubbles[0].textContent, /AI-generated/);
+    const donePanel = bubbles[0].querySelector("details.thinking");
+    assert.equal(donePanel.open, false);
+    await act(async () => {
+      donePanel.open = true;
+      donePanel.dispatchEvent(new dom.window.Event("toggle"));
+    });
+    assert.equal(bubbles[0].querySelector("details.thinking").open, true);
   } finally {
     cleanup();
     globalThis.fetch = original;
@@ -185,6 +198,49 @@ test("How do I file an FIR? goes to /api/answer instead of the local hold", asyn
     assert.match(view.container.textContent, /BNSS s\.173/);
     assert.doesNotMatch(view.container.textContent, /enough verified material/);
     assert.equal(view.container.querySelectorAll(".bot").length, 1);
+  } finally {
+    cleanup();
+    globalThis.fetch = original;
+  }
+});
+
+test("shows the disclaimer once and clears the composer on send", async () => {
+  const original = globalThis.fetch;
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  globalThis.fetch = async () => {
+    const stream = ndjsonStream(
+      [
+        { type: "meta", citations: [], showReasoning: true },
+        { type: "token", text: "Theft is covered by BNS s.303." },
+        {
+          type: "done",
+          answer: "Theft is covered by BNS s.303.\n\nGeneral information only, not legal advice.",
+          citations: [],
+        },
+      ],
+      async (event) => {
+        if (event.type === "done") await gate;
+      },
+    );
+    return new Response(stream, { status: 200 });
+  };
+  const view = mount();
+  try {
+    await ask(view, "What is the punishment for theft?");
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    assert.equal(view.getByLabelText("Your question").value, "");
+    release();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 80));
+    });
+    const bubble = view.container.querySelector(".bot");
+    assert.match(bubble.textContent, /Theft is covered by BNS s\.303/);
+    assert.equal((bubble.textContent.match(/General information only, not legal advice/g) || []).length, 1);
   } finally {
     cleanup();
     globalThis.fetch = original;
