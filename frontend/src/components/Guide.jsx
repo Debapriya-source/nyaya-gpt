@@ -16,7 +16,7 @@ import {
   preparationPayload,
 } from "../lib/prepare.mjs";
 import FeedbackDialog, { FeedbackButton } from "./Feedback";
-import { historyFromTurns } from "../lib/memory.mjs";
+import { historyFromTurns, fitAnswerPayload } from "../lib/memory.mjs";
 import { SCHEME_QUESTIONS, schemeChatRecord } from "../lib/scheme-chat.mjs";
 import {
   retrieve,
@@ -394,6 +394,20 @@ function Turn({ r }) {
     </article>
   );
 }
+function clientStreamError(error, kind) {
+  if (error?.name === "TimeoutError" || error?.name === "AbortError") return error;
+  if (
+    kind === "network" &&
+    (error instanceof TypeError ||
+      error?.name === "TypeError" ||
+      error?.name === "NetworkError" ||
+      /load failed|failed to fetch|networkerror|network request failed|connection/i.test(error?.message || ""))
+  ) {
+    return { name: error?.name || "Error", answerFailure: "network" };
+  }
+  return error;
+}
+
 export default function Guide({
   cloud,
   answers,
@@ -633,6 +647,7 @@ export default function Guide({
     edit("");
     let generated = null;
     let failedRequest = false;
+    let acceptedRequest = false;
     let rateLimited = false;
     // When answers are enabled, the server's multi-act retrieval decides.
     // The access code is optional here: guests never type one. Danger and
@@ -711,22 +726,28 @@ export default function Guide({
             } catch {}
           }
         }
-        const res = await fetch("/api/answer", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(code.trim() ? { Authorization: "Bearer " + code.trim() } : {}),
-            ...(userToken ? { "X-Supabase-Authorization": "Bearer " + userToken } : {}),
-          },
-          body: JSON.stringify({
-            question: q,
-            ...(history.length ? { history } : {}),
-            ...(thread?.scheme?.id
-              ? { scheme: { id: thread.scheme.id, profile: thread.scheme.profile || {} } }
-              : {}),
-          }),
-          signal: AbortSignal.timeout(thread?.scheme ? 55000 : 28000),
-        });
+        let res;
+        try {
+            res = await fetch("/api/answer", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                ...(code.trim() ? { Authorization: "Bearer " + code.trim() } : {}),
+                ...(userToken ? { "X-Supabase-Authorization": "Bearer " + userToken } : {}),
+              },
+              body: fitAnswerPayload({
+                question: q,
+                ...(history.length ? { history } : {}),
+                ...(thread?.scheme?.id
+                  ? { scheme: { id: thread.scheme.id, profile: thread.scheme.profile || {} } }
+                  : {}),
+              }),
+              signal: AbortSignal.timeout(thread?.scheme ? 55000 : 28000),
+            });
+        } catch (error) {
+          throw clientStreamError(error, "network");
+        }
+        acceptedRequest = res.ok;
         if (ticket !== seq.current) return;
         if (res.status === 403) {
           failedRequest = true;
@@ -748,7 +769,9 @@ export default function Guide({
           let finished = null;
           let refused = false;
           let failed = !res.ok;
+          let fallbackReason = "";
           const handle = (event) => {
+            if (!event || typeof event !== "object") throw new SyntaxError("Invalid answer event");
             if (event.type === "meta") {
               live.citations = event.citations || [];
               if (event.redacted) live.redacted = true;
@@ -775,21 +798,42 @@ export default function Guide({
               live.answer += event.text || "";
               kick();
             }
+            else if (event.type === "reset") {
+              live.answer = "";
+              live.shown = "";
+              live.reasoning = "";
+            }
             else if (event.type === "done") finished = event;
             else if (event.type === "refuse") refused = true;
-            else if (event.type === "fallback") failed = true;
+            else if (event.type === "fallback") {
+              failed = true;
+              fallbackReason = event.reason || "";
+            }
             if (event.type !== "token") publish();
           };
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split("\n");
-            buffer = lines.pop();
-            for (const l of lines) if (l.trim()) handle(JSON.parse(l));
-            if (ticket !== seq.current) return;
+          try {
+            for (;;) {
+              let chunk;
+              try {
+                chunk = await reader.read();
+              } catch (error) {
+                throw clientStreamError(error, "network");
+              }
+              const { done, value } = chunk;
+              if (done) break;
+              buffer += decoder.decode(value, { stream: true });
+              const lines = buffer.split("\n");
+              buffer = lines.pop();
+              for (const l of lines) if (l.trim()) handle(JSON.parse(l));
+              if (ticket !== seq.current) return;
+            }
+            buffer += decoder.decode();
+            if (buffer.trim()) handle(JSON.parse(buffer));
+          } catch (error) {
+            // A completed answer remains valid if the connection drops afterwards.
+            if (!(finished && typeof finished.answer === "string" && finished.answer.trim()))
+              throw error;
           }
-          if (buffer.trim()) handle(JSON.parse(buffer));
           if (finished && typeof finished.answer === "string") {
             const clean = stripDisclaimer(finished.answer);
             // Keep what was streamed if it matches; otherwise show the final text.
@@ -809,15 +853,23 @@ export default function Guide({
               ...((finished.redacted || live.redacted) && { redacted: true }),
             };
           }
-          else if (!refused && (failed || live.answer)) {
+          else if (!refused && (failed || live.answer || !finished)) {
             failedRequest = true;
-            warn("AI answer unavailable. Showing local guidance only.");
+            if (fallbackReason === "timeout")
+              warn("The answer took too long to arrive. Showing local guidance only. Please try again.");
+            else if (!failed)
+              warn("The connection was interrupted before the answer finished. Showing local guidance only. Please check your connection and try again.");
+            else warn("AI answer unavailable. Showing local guidance only.");
           }
         }
-      } catch {
+      } catch (error) {
         if (ticket !== seq.current) return;
         failedRequest = true;
-        warn("AI answer unavailable. Showing local guidance only.");
+        if (error?.name === "TimeoutError")
+          warn("The answer took too long to arrive. Showing local guidance only. Please try again.");
+        else if (error?.answerFailure === "network")
+          warn("The connection was interrupted before the answer finished. Showing local guidance only. Please check your connection and try again.");
+        else warn("AI answer unavailable. Showing local guidance only.");
       }
       // Let the progressive reveal finish so the end of the reply is not skipped.
       if (generated && holdPromise) await holdPromise;
@@ -864,7 +916,10 @@ export default function Guide({
       { question: q, key, evidence, ...(generated && { generated }) },
       { skipPreparation: rateLimited },
     );
-    if (failedRequest && !generated) edit((d) => d || q);
+    // The question is already in the conversation once the server accepts it.
+    // Restore the draft only when the request itself could not be sent or was rejected.
+    if (failedRequest && !generated && !acceptedRequest) edit((d) => d || q);
+    else if (generated) edit((d) => (d.trim() === q ? "" : d));
     if (key === "schemes" && !thread?.scheme) go(1);
   }
   function askAboutScheme(scheme, formProfile) {

@@ -85,3 +85,16 @@ export function historyMessages(history, redact = (s) => s) {
 export async function loadCrossSessionMemory() {
   return [];
 }
+
+// Keep the complete request below the server's 8 KB body limit, including
+// non-Latin text. Drop the oldest turns first.
+export function fitAnswerPayload(payload, maxBytes = 8192) {
+  const encoder = new TextEncoder();
+  const size = (value) => encoder.encode(JSON.stringify(value)).length;
+  if (!Array.isArray(payload.history) || size(payload) <= maxBytes) return JSON.stringify(payload);
+  const history = [...payload.history];
+  while (history.length && size({ ...payload, history }) > maxBytes) history.shift();
+  const next = { ...payload, history };
+  if (!history.length) delete next.history;
+  return JSON.stringify(next);
+}

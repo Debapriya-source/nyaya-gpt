@@ -105,8 +105,23 @@ export async function* streamChat({ messages, signal, config = llmConfig(), maxT
     headers,
     body: JSON.stringify(body),
   });
-  if (!response.ok || !response.body)
-    throw Error("Provider responded " + response.status);
+  if (!response.ok || !response.body) {
+    const error = Error("Provider responded " + response.status);
+    if (response.status === 400 || response.status === 413 || response.status === 429) {
+      try {
+        const body = await response.text();
+        if (/context[_ ]length|context window|too many tokens|request too large|reduce the length|tokens per minute/i.test(body))
+          error.contextLimit = true;
+      } catch {}
+    } else {
+      try { await response.body?.cancel(); } catch {}
+    }
+    if (response.status === 429) {
+      const retryAfter = Number(response.headers.get("retry-after"));
+      if (Number.isFinite(retryAfter) && retryAfter > 0) error.retryAfter = retryAfter;
+    }
+    throw error;
+  }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -121,6 +136,7 @@ export async function* streamChat({ messages, signal, config = llmConfig(), maxT
     } catch {
       return;
     }
+    if (json.error) throw Error("Provider stream error");
     const delta = json.choices?.[0]?.delta || {};
     const reasoning = delta.reasoning ?? delta.reasoning_content;
     if (typeof reasoning === "string" && reasoning)

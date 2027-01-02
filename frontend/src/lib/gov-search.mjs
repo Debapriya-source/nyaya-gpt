@@ -1,3 +1,4 @@
+import { isConsumerDeliveryDispute } from "./consumer-delivery.mjs";
 // Fallback web search restricted strictly to whitelisted Indian government sites.
 // Swappable provider interface (Tavily default; Brave supported).
 // Clean no-op when no search API key is configured.
@@ -90,6 +91,12 @@ const TOPICS = [
 const DEFAULT_DOMAINS = ["indiacode.gov.in", "india.gov.in", "pib.gov.in", "legislative.gov.in", "sci.gov.in"];
 
 function topicDomains(query) {
+  if (isConsumerDeliveryDispute(query)) {
+    const consumerDomains = ["consumerhelpline.gov.in", "edaakhil.nic.in", "india.gov.in", "nalsa.gov.in"].filter((d) =>
+      GOV_WHITELIST_DOMAINS.includes(d),
+    );
+    if (consumerDomains.length) return consumerDomains;
+  }
   // A question that names one regulator is best searched on that regulator's site.
   const named = [
     [/\brbi\b|\breserve bank\b/i, "rbi.org.in"],
