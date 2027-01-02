@@ -1323,19 +1323,21 @@ button:disabled {
 .chatbar .clearChat:hover { color: var(--accent); }
 
 /* Photo attachment in composer */
-.composerLeft { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.composerLeft { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; flex-wrap: nowrap; }
+.composerLeft small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .photoBtn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: 5px;
+  padding: 5px 10px;
   border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--ink);
-  font-size: 0.85rem;
+  border: 1px solid var(--line, #d9dbe6);
+  background: #ffffff;
+  color: var(--ink, #171923);
+  font-size: 0.84rem;
   font-weight: 500;
   cursor: pointer;
+  flex-shrink: 0;
 }
 .photoBtn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 .photoBtn:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -1351,7 +1353,7 @@ button:disabled {
   max-width: 100%;
 }
 .photoThumb { width: 40px; height: 40px; object-fit: cover; border-radius: 8px; flex-shrink: 0; }
-.photoName { font-size: 0.84rem; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
+.photoName { font-size: 0.84rem; color: var(--ink, #171923); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
 .photoTag {
   display: inline-block;
   margin-right: 8px;
@@ -1366,24 +1368,26 @@ button:disabled {
   position: fixed;
   inset: 0;
   z-index: 90;
-  background: rgba(15, 23, 42, 0.52);
+  background: rgba(15, 23, 42, 0.56);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 16px;
 }
 .dialogCard {
-  background: var(--surface);
-  color: var(--ink);
-  border: 1px solid var(--border);
+  background: #ffffff;
+  color: var(--ink, #171923);
+  border: 1px solid var(--line, #e2e4ec);
   border-radius: 16px;
-  padding: 20px;
-  max-width: 420px;
+  padding: 22px;
+  max-width: 400px;
   width: 100%;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.24);
 }
-.dialogCard h3 { margin: 0 0 10px; font-size: 1.08rem; }
-.dialogCard p { margin: 0 0 12px; line-height: 1.5; }
+.dialogCard h3 { margin: 0 0 10px; font-size: 1.08rem; color: var(--ink, #171923); }
+.dialogCard p { margin: 0 0 12px; line-height: 1.5; font-size: 0.94rem; }
+.dialogCard .small { background: transparent; padding: 0; }
+.dialogCard .row.spread { margin-top: 16px; }
 
 /* Settings: What NyayaGPT remembers */
 .memorySection { margin: 14px 0; }
@@ -1399,8 +1403,8 @@ button:disabled {
   gap: 10px;
   padding: 8px 10px;
   border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--bg);
+  border: 1px solid var(--line, #e2e4ec);
+  background: var(--bg, #f7f7fb);
   font-size: 0.88rem;
 }
 .memoryBadge {
