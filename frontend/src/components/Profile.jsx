@@ -292,7 +292,7 @@ function Avatar({ profile, user, size }) {
   );
 }
 
-export function AccountControls({ user, profile, saving, onSignIn, onSignUp, onSettings, onLogout, onFeedback, note }) {
+export function AccountControls({ user, profile, saving, onSignIn, onSignUp, onSettings, onLogout, onFeedback, onDeleteAccount, note }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
   useEffect(() => {
@@ -362,6 +362,19 @@ export function AccountControls({ user, profile, saving, onSignIn, onSignUp, onS
               }}
             >
               Send feedback
+            </button>
+          )}
+          {onDeleteAccount && (
+            <button
+              type="button"
+              role="menuitem"
+              className="menuDanger"
+              onClick={() => {
+                setOpen(false);
+                onDeleteAccount();
+              }}
+            >
+              Delete account
             </button>
           )}
           <button
@@ -491,7 +504,7 @@ export function Onboarding({ profile, user, onSave }) {
   );
 }
 
-export function Settings({ profile, user, onSave, onLogout, onClose }) {
+export function Settings({ profile, user, onSave, onLogout, onDeleteAccount, onClose }) {
   const meta = user?.user_metadata || {};
   const [name, setName] = useState(profile?.display_name || meta.full_name || meta.name || "");
   const [values, set] = useState({
@@ -559,6 +572,86 @@ export function Settings({ profile, user, onSave, onLogout, onClose }) {
       <button type="button" className="outline" onClick={onLogout}>
         Log out
       </button>
+      {onDeleteAccount && (
+        <div className="dangerZone">
+          <strong>Delete account</strong>
+          <p className="small subtle">
+            Permanently delete your account, profile and saved matters. You will be asked to confirm.
+          </p>
+          <button type="button" className="dangerOutline" onClick={onDeleteAccount}>
+            Delete account…
+          </button>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+export const DELETE_CONFIRM_WORD = "DELETE";
+export const ACCOUNT_DELETED_KEY = "nyaya.accountDeleted";
+
+// Strong confirmation before permanently deleting the signed-in account.
+export function DeleteAccountDialog({ email, onDelete, onClose }) {
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const cancelRef = useRef(null);
+  const confirmed = typed === DELETE_CONFIRM_WORD;
+  useEffect(() => {
+    cancelRef.current?.focus();
+  }, []);
+  async function run(e) {
+    e.preventDefault();
+    if (!confirmed || busy) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      await onDelete();
+    } catch {
+      setMessage("Could not delete your account. Nothing was deleted. Please try again.");
+      setBusy(false);
+    }
+  }
+  const close = () => {
+    if (!busy) onClose();
+  };
+  return (
+    <Modal label="Delete account" onClose={close} className="deleteAccount">
+      <h2>Delete your account?</h2>
+      <p>
+        This permanently deletes your NyayaGPT account{email ? " (" + email + ")" : ""}. This cannot be undone.
+      </p>
+      <ul className="deleteList">
+        <li>Your profile and optional details (date of birth, gender, state)</li>
+        <li>Your saved chats, matters, checklists and notes</li>
+        <li>Your sign-in account, so you will be signed out everywhere</li>
+      </ul>
+      <p className="small subtle">
+        Feedback you sent is kept only in anonymous form, without any link to you.
+      </p>
+      <form onSubmit={run}>
+        <label>
+          Type <strong>DELETE</strong> to confirm
+          <input
+            name="confirm"
+            value={typed}
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            disabled={busy}
+            onChange={(e) => setTyped(e.target.value)}
+          />
+        </label>
+        <p role="alert" className="authError">{message}</p>
+        <div className="row deleteActions">
+          <button ref={cancelRef} type="button" className="outline" onClick={close} disabled={busy}>
+            Cancel
+          </button>
+          <button type="submit" className="dangerBtn" disabled={!confirmed || busy}>
+            {busy ? "Deleting…" : "Delete my account"}
+          </button>
+        </div>
+      </form>
     </Modal>
   );
 }

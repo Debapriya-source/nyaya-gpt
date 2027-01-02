@@ -5,6 +5,7 @@ import { useState, useEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 import { appendTurn, greeting, stripDisclaimer } from "../lib/chat.mjs";
 import Schemes from "./Schemes";
+import { ageFromDob } from "../lib/scheme-eligibility.mjs";
 import Checklist from "./Checklist";
 import {
   fallbackPreparation,
@@ -15,6 +16,7 @@ import {
 } from "../lib/prepare.mjs";
 import FeedbackDialog, { FeedbackButton } from "./Feedback";
 import { historyFromTurns } from "../lib/memory.mjs";
+import { SCHEME_QUESTIONS, schemeChatRecord } from "../lib/scheme-chat.mjs";
 import {
   retrieve,
   heading,
@@ -583,7 +585,7 @@ export default function Guide({
     cancelPreparation(k);
     if (turn.key === "danger" || turn.key === "fraud") {
       updateRecord(k, fallbackPreparation);
-    } else if (turn.key === "schemes") {
+    } else if (turn.key === "schemes" || record.scheme) {
       // Schemes open the separate schemes page; no preparation needed.
     } else if (options.skipPreparation) {
       updateRecord(k, fallbackPreparation);
@@ -601,7 +603,7 @@ export default function Guide({
       return;
     }
     const evidence = retrieve(q);
-    let key = evidence.key;
+    let key = thread?.scheme && !["danger", "fraud"].includes(evidence.key) ? "schemes" : evidence.key;
     const ticket = ++seq.current;
     warn("");
     // Clear the composer straight away; it is restored if nothing gets answered.
@@ -693,8 +695,14 @@ export default function Guide({
             ...(code.trim() ? { Authorization: "Bearer " + code.trim() } : {}),
             ...(userToken ? { "X-Supabase-Authorization": "Bearer " + userToken } : {}),
           },
-          body: JSON.stringify(history.length ? { question: q, history } : { question: q }),
-          signal: AbortSignal.timeout(28000),
+          body: JSON.stringify({
+            question: q,
+            ...(history.length ? { history } : {}),
+            ...(thread?.scheme?.id
+              ? { scheme: { id: thread.scheme.id, profile: thread.scheme.profile || {} } }
+              : {}),
+          }),
+          signal: AbortSignal.timeout(thread?.scheme ? 55000 : 28000),
         });
         if (ticket !== seq.current) return;
         if (res.status === 403) {
@@ -834,7 +842,34 @@ export default function Guide({
       { skipPreparation: rateLimited },
     );
     if (failedRequest && !generated) edit((d) => d || q);
-    if (key === "schemes") go(1);
+    if (key === "schemes" && !thread?.scheme) go(1);
+  }
+  function askAboutScheme(scheme, formProfile) {
+    if (!scheme?.id) return;
+    const k = crypto.randomUUID();
+    // Prefer what the user entered on the Schemes page; fall back to the saved profile.
+    const savedAge = profileHint?.date_of_birth ? ageFromDob(profileHint.date_of_birth) : null;
+    const profile = {
+      age: formProfile?.age !== undefined && formProfile.age !== "" ? formProfile.age : savedAge ?? "",
+      state: formProfile?.state || profileHint?.state || "",
+      gender:
+        formProfile?.gender ||
+        (profileHint?.gender && profileHint.gender !== "prefer_not_to_say" ? profileHint.gender : ""),
+    };
+    seq.current++;
+    wait(false);
+    setPending(null);
+    store(schemeChatRecord(scheme, profile, k));
+    stick.current = true;
+    flushSync(() => {
+      setChat(k);
+      edit("");
+      warn("");
+      setPage(0);
+      select(null);
+    });
+    window.scrollTo(0, 0);
+    questionInput.current?.focus({ preventScroll: true });
   }
   function continueChat() {
     const k = current.id;
@@ -948,7 +983,11 @@ export default function Guide({
         </header>
         {error && <p role="alert">{error}</p>}
         <div className="wide" hidden={page !== 1}>
-          <Schemes key={reset + (profileHint?.updated_at || "")} hint={profileHint} />
+          <Schemes
+            key={reset + (profileHint?.updated_at || "")}
+            hint={profileHint}
+            onAsk={askAboutScheme}
+          />
         </div>
         {page === 2 && (
           <div className="wide">
@@ -1077,6 +1116,33 @@ export default function Guide({
                     New chat
                   </button>
                 </div>
+                {thread?.scheme && (
+                  <div className="schemeContext" role="note">
+                    <span className="schemeContextChip">
+                      Asking about: <strong>{thread.scheme.name}</strong>
+                    </span>
+                    {thread.scheme.url && (
+                      <a className="link small" href={thread.scheme.url} target="_blank" rel="noreferrer">
+                        Official page ↗
+                      </a>
+                    )}
+                    {!thread.turns.length && !pending && (
+                      <div className="schemeSuggestions" aria-label="Suggested questions">
+                        {SCHEME_QUESTIONS.map((sq) => (
+                          <button
+                            key={sq}
+                            type="button"
+                            className="schemeChip"
+                            disabled={busy}
+                            onClick={() => ask(sq)}
+                          >
+                            {sq}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div
                   className="chatScroll"
                   ref={logBox}
@@ -1092,8 +1158,8 @@ export default function Guide({
                   ))}
                 </div>
                 {pending && <PendingTurn p={pending} />}
-                {thread?.turns.at(-1).evidence?.incident &&
-                  !thread?.turns.at(-1).answer && (
+                {thread?.turns.at(-1)?.evidence?.incident &&
+                  !thread?.turns.at(-1)?.answer && (
                     <div>
                       <p>Did you see it being taken?</p>
                       {[

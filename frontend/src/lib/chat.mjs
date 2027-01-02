@@ -30,7 +30,10 @@ export function appendTurn(previous, turn, id) {
     turns,
     key: first.key,
     question: first.question,
-    title: previous?.renamed ? previous.title : name || topics[first.key][0],
+    title:
+      previous?.renamed || previous?.scheme
+        ? previous.title
+        : name || topics[first.key][0],
     ...(upgrade && !previous.checks.some(Boolean) && !previous.prep
       ? { steps: base.steps, checks: base.checks }
       : {}),

@@ -1153,3 +1153,27 @@ button:disabled {
  .checklist .taskRow label.task {flex:1 1 100%;padding-bottom:4px;min-width:0;width:100%}
  .checklist .taskActions {padding-left:29px;gap:16px}
 }
+
+/* Ask about this (scheme chats) */
+.schemeCardFoot {flex-wrap:wrap}
+.c .schemeAsk {margin-left:auto;padding:7px 14px;font-size:13.5px;border-radius:999px;white-space:nowrap}
+.schemeContext {display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 4px 4px}
+.schemeContextChip {display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:5px 12px;border-radius:999px;background:#f3f2fa;border:1px solid #e3e1ee;font-size:13.5px;overflow-wrap:anywhere}
+.schemeSuggestions {display:flex;flex-wrap:wrap;gap:8px;width:100%}
+.c .schemeSuggestions .schemeChip {cursor:pointer}
+@media (max-width:480px) {
+  .schemeContext {padding:6px 0 2px}
+  .schemeSuggestions .schemeChip {flex:0 0 auto}
+}
+
+/* Delete account */
+.c .menu button.menuDanger {color:#b42318}
+.dangerZone {margin-top:18px;padding:14px;border:1px solid #f3c7c2;border-radius:12px;background:#fff7f6;display:grid;gap:6px}
+.dangerZone strong {color:#b42318}
+.c .dangerOutline {justify-self:start;border:1px solid #b42318;color:#b42318;background:#fff;border-radius:10px;padding:8px 14px;font-weight:600}
+.c .dangerBtn {background:#b42318;color:#fff;border:1px solid #b42318;border-radius:10px;padding:9px 16px;font-weight:600}
+.c .dangerBtn:disabled {opacity:.45;cursor:not-allowed}
+.deleteList {margin:6px 0 10px;padding-left:20px;display:grid;gap:4px}
+.deleteActions {justify-content:flex-end;gap:10px;margin-top:8px}
+.accountNotice {position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:14px;padding:12px 16px;border-radius:12px;background:#1c5d49;color:#fff;box-shadow:0 10px 30px #0003;max-width:92vw}
+.c .accountNotice .link {color:#fff;text-decoration:underline}

@@ -57,7 +57,7 @@ function buildQuery(form, { category, level, offset }) {
   return "/api/schemes?" + params.toString();
 }
 
-export default function Schemes({ hint } = {}) {
+export default function Schemes({ hint, onAsk } = {}) {
   const [form, setForm] = useState(() => initialForm(hint));
   const [submitted, setSubmitted] = useState(null);
   const [category, setCategory] = useState("All");
@@ -466,6 +466,22 @@ export default function Schemes({ hint } = {}) {
                       >
                         Official details ↗
                       </a>
+                      {onAsk && (
+                        <button
+                          type="button"
+                          className="outline schemeAsk"
+                          aria-label={"Ask about " + s.name}
+                          onClick={() =>
+                            onAsk(s, {
+                              age: submitted?.age ?? form.age,
+                              state: submitted?.state ?? form.state,
+                              gender: submitted?.gender ?? form.gender,
+                            })
+                          }
+                        >
+                          Ask about this
+                        </button>
+                      )}
                       {s.age && (s.age[0] > 0 || s.age[1] < 99) && (
                         <small>
                           Age {s.age[0]}–{s.age[1]}

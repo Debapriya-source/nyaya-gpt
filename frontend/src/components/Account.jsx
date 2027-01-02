@@ -9,6 +9,8 @@ import {
   AccountControls,
   Onboarding,
   Settings,
+  DeleteAccountDialog,
+  ACCOUNT_DELETED_KEY,
   WELCOME_KEY,
 } from "./Profile";
 
@@ -104,6 +106,8 @@ export default function Account({ cloud, answers }) {
   const [authMode, setAuthMode] = useState(null); // "signup" | "signin" | "forgot" | "sent"
   const [welcome, setWelcome] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [deleteAccount, setDeleteAccount] = useState(false);
+  const [deletedNotice, setDeletedNotice] = useState(false);
   const [feedbackRequest, setFeedbackRequest] = useState(null);
   const [google, setGoogle] = useState(false);
   const [elsewhere, setElsewhere] = useState(false);
@@ -120,6 +124,17 @@ export default function Account({ cloud, answers }) {
         location.search + location.hash,
       );
       if (!dismissed && !returning) setWelcome(true);
+    });
+  }, []);
+  useEffect(() => {
+    Promise.resolve().then(() => {
+      try {
+        if (sessionStorage.getItem(ACCOUNT_DELETED_KEY) === "1") {
+          sessionStorage.removeItem(ACCOUNT_DELETED_KEY);
+          setDeletedNotice(true);
+          setWelcome(false);
+        }
+      } catch {}
     });
   }, []);
   const dismissWelcome = () => {
@@ -281,6 +296,26 @@ export default function Account({ cloud, answers }) {
     setProfile(data || { ...(profile || {}), ...patch });
   }
   const signOutNow = () => signOut(session.api.auth);
+  async function deleteMyAccount() {
+    if (!user || !api) throw new Error("Not signed in");
+    // Let queued saves finish first so nothing is written after deletion.
+    try {
+      await pending.current;
+    } catch {}
+    const { error: rpcError } = await api.rpc("delete_my_account");
+    if (rpcError) throw rpcError;
+    try {
+      await api.auth.signOut({ scope: "local" });
+    } catch {}
+    try {
+      sessionStorage.removeItem(guestKey);
+      // Remove any Supabase auth session left in this tab.
+      for (const key of Object.keys(sessionStorage))
+        if (/^sb-.*-auth-token/.test(key)) sessionStorage.removeItem(key);
+      sessionStorage.setItem(ACCOUNT_DELETED_KEY, "1");
+    } catch {}
+    location.replace("/");
+  }
   const note =
     elsewhere && !user ? (
       <small className="subtle originNote">
@@ -324,6 +359,7 @@ export default function Account({ cloud, answers }) {
           onSignUp={() => setAuthMode("signup")}
           onSettings={() => setSettings(true)}
           onFeedback={(returnFocus) => setFeedbackRequest({ returnFocus })}
+          onDeleteAccount={() => setDeleteAccount(true)}
           onLogout={signOutNow}
         />
       }
@@ -369,8 +405,27 @@ export default function Account({ cloud, answers }) {
         user={user}
         onSave={saveProfile}
         onLogout={signOutNow}
+        onDeleteAccount={() => {
+          setSettings(false);
+          setDeleteAccount(true);
+        }}
         onClose={() => setSettings(false)}
       />
+    )}
+    {user && deleteAccount && (
+      <DeleteAccountDialog
+        email={user.email}
+        onDelete={deleteMyAccount}
+        onClose={() => setDeleteAccount(false)}
+      />
+    )}
+    {deletedNotice && (
+      <div className="accountNotice" role="status">
+        <span>Your account was deleted.</span>
+        <button type="button" className="link" onClick={() => setDeletedNotice(false)} aria-label="Dismiss notice">
+          Dismiss
+        </button>
+      </div>
     )}
     </>
   );
