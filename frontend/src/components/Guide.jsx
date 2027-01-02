@@ -355,6 +355,12 @@ function Turn({ r }) {
             <Markdown text={stripDisclaimer(r.generated.answer)} />
           </div>
           {r.generated.note && <p className="small">{r.generated.note}</p>}
+          {r.generated.redacted && (
+            <p className="small privacyNote">
+              Personal details like phone numbers were hidden before sending to
+              the AI.
+            </p>
+          )}
           <Citations citations={r.generated.citations} />
           <p className="small">
             General information only, not legal advice.
@@ -604,7 +610,10 @@ export default function Guide({
           let refused = false;
           let failed = !res.ok;
           const handle = (event) => {
-            if (event.type === "meta") live.citations = event.citations || [];
+            if (event.type === "meta") {
+              live.citations = event.citations || [];
+              if (event.redacted) live.redacted = true;
+            }
             else if (event.type === "reasoning") {
               live.reasoning += event.text || "";
               if (live.reasoning && !holdPromise && !live.answer) {
@@ -658,6 +667,7 @@ export default function Guide({
               citations: Array.isArray(finished.citations) ? finished.citations : [],
               reasoning: live.reasoning,
               reasoningMs: live.reasoningMs,
+              ...((finished.redacted || live.redacted) && { redacted: true }),
             };
           }
           else if (!refused && (failed || live.answer)) {

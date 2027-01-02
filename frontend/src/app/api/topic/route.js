@@ -1,3 +1,5 @@
+import { redactText } from "../../../lib/redact.mjs";
+
 export const maxDuration = 15;
 export async function POST(request) {
   const { GROQ_API_KEY, GROQ_MODEL, NYAYA_ACCESS_CODE } = process.env;
@@ -38,10 +40,7 @@ export async function POST(request) {
       question.length > 800
     )
       return reply(null, 400);
-    const safe = question.replace(
-      /\S+@\S+|\d[\d -]{5,}\d|https?:\/\/\S+/gi,
-      "[removed]",
-    );
+    const safe = redactText(question);
     const response = await fetch(
       "https://api.groq.com/openai/v1/chat/completions",
       {

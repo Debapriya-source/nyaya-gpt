@@ -3,6 +3,7 @@ import { getRecord, citeLabel, ACTS } from "../../../lib/corpus.mjs";
 import { searchLaws } from "../../../lib/lawsearch.mjs";
 import { llmConfig, streamChat } from "../../../lib/llm.mjs";
 import { stripDisclaimer } from "../../../lib/chat.mjs";
+import { redactPII } from "../../../lib/redact.mjs";
 import {
   normalizeHistory,
   retrievalQuery,
@@ -76,8 +77,6 @@ async function readLimited(request) {
   return new TextDecoder().decode(bytes);
 }
 
-const redact = (text) =>
-  text.replace(/\S+@\S+|\d[\d -]{5,}\d|https?:\/\/\S+/gi, "[removed]");
 
 function excerpt(text) {
   if (text.length <= EXCERPT_CHARS) return text;
@@ -267,6 +266,14 @@ export async function POST(request) {
       );
     })
     .join("\n\n");
+  // Phase-one PII redaction: personal identifiers in the question and in the
+  // signed-in user's earlier turns are replaced before anything goes to the LLM.
+  const redactedTypes = new Set();
+  const redact = (text) => {
+    const result = redactPII(text);
+    for (const t of result.types) redactedTypes.add(t);
+    return result.text;
+  };
   const messages = [
     {
       role: "system",
@@ -287,6 +294,15 @@ export async function POST(request) {
         redact(question.trim()),
     },
   ];
+  const redacted = redactedTypes.size > 0;
+  if (redacted)
+    messages[0] = {
+      ...messages[0],
+      content: messages[0].content.replace(
+        "\n\nTexts:\n",
+        " Some personal details in the question or earlier turns were replaced with placeholders such as [PHONE] or [NAME]; do not guess them and answer the legal question normally.\n\nTexts:\n",
+      ),
+    };
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
@@ -297,6 +313,7 @@ export async function POST(request) {
         citations: ids.map((id) => citation(id)),
         showReasoning: config.showReasoning,
         ...(found.note && found.note !== "unmapped-ipc" ? { note: found.note } : {}),
+        ...(redacted ? { redacted: true } : {}),
       });
       let answer = "";
       let reasoning = "";
@@ -332,6 +349,7 @@ export async function POST(request) {
             answer: answer.slice(0, 4000),
             citations: keep.map((id) => citation(id)),
             reasoningMs: reasoning ? (firstToken || Date.now()) - started : 0,
+            ...(redacted ? { redacted: true } : {}),
           });
         }
       } catch {

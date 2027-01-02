@@ -1,4 +1,5 @@
 // Provider-neutral streaming client for OpenAI-compatible chat completions.
+import { redactText } from "./redact.mjs";
 
 export function llmConfig(env = process.env) {
   const baseURL = (env.LLM_BASE_URL || "https://api.groq.com/openai/v1").replace(/\/+$/, "");
@@ -23,7 +24,16 @@ export async function* streamChat({ messages, signal, config = llmConfig(), maxT
     temperature: 0.2,
     max_completion_tokens: maxTokens,
     stream: true,
-    messages,
+    // Defence in depth: user and assistant turns are redacted again here, so
+    // personal identifiers never leave for the provider even if a caller forgets.
+    // System messages hold the legal texts and are left as they are.
+    messages: Array.isArray(messages)
+      ? messages.map((m) =>
+          m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string"
+            ? { ...m, content: redactText(m.content) }
+            : m,
+        )
+      : messages,
   };
   if (config.groq) {
     body.reasoning_format = config.showReasoning ? "parsed" : "hidden";
