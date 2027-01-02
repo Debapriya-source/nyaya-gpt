@@ -306,7 +306,9 @@ function Citations({ citations }) {
           </summary>
           <p className="excerpt">{c.excerpt}</p>
           <a className="link" href={c.url} target="_blank" rel="noreferrer">
-            Read the official source ↗
+            {c.url?.includes("indiacode.gov.in") || c.url?.includes("indiacode.nic.in")
+              ? "Read on India Code ↗"
+              : "Read the official source ↗"}
           </a>
         </details>
       ))}
@@ -1202,12 +1204,16 @@ export default function Guide({
             <details className="small">
               <summary>Coverage, scope and privacy</summary>
               <p>
-                <strong>Indian laws covered:</strong> Bharatiya Nyaya Sanhita
-                (BNS, 2023 — 358 sections), Bharatiya Nagarik Suraksha Sanhita
-                (BNSS, 2023 — 531 sections), and Bharatiya Sakshya Adhiniyam
-                (BSA, 2023 — 170 sections) from the NCRB Sankalan Portal (in
-                force 1 July 2024), plus 500 articles of the Constitution of
-                India (Legislative Department edition, as on 11 November 2025).
+                <strong>Indian laws covered:</strong> 827 Central Acts of India
+                (34,021 sections) from India Code (indiacode.gov.in), plus
+                Bharatiya Nyaya Sanhita (BNS, 2023 — 358 sections), Bharatiya
+                Nagarik Suraksha Sanhita (BNSS, 2023 — 531 sections), and
+                Bharatiya Sakshya Adhiniyam (BSA, 2023 — 170 sections) from the
+                NCRB Sankalan Portal (in force 1 July 2024), and 500 articles of
+                the Constitution of India (Legislative Department edition, as on
+                11 November 2025) — 35,580 provisions in total. When indexed
+                acts do not cover a question, NyayaGPT can also search
+                whitelisted official Indian government websites.
               </p>
               <p>
                 <strong>Government schemes:</strong> 5,185 central and state
@@ -1232,9 +1238,8 @@ export default function Guide({
                 with basic browser and page information.
               </p>
               <p>
-                <strong>Not covered yet:</strong> Case law and court judgments,
-                state-specific statutes beyond BNS/BNSS/BSA, and cross-session
-                memory.
+                <strong>Not covered yet:</strong> State-specific statutes, case
+                law and court judgments, and cross-session memory.
               </p>
               <p>
                 <strong>General information only, not legal advice.</strong>{" "}
