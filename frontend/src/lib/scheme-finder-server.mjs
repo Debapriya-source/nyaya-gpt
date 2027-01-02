@@ -242,6 +242,8 @@ export function schemeFinderContext(result) {
     "Instruction: Briefly mention the schemes below that are relevant to the user's question, presenting them as schemes the user may qualify for. " +
     "Never invent eligibility rules, benefits, amounts or schemes. If a detail is not listed, say that the user should check the official scheme page. " +
     "Do not state that the user is definitely eligible. Use only the scheme links provided here. " +
+    "Use short paragraphs or a simple bulleted list. Do not use tables. " +
+    "The interface displays official links under your answer, so keep the description of each scheme to one sentence. " +
     (result.kind === "support"
       ? "Answer the main legal question first, then add a brief mention of relevant support. "
       : "Government welfare schemes are an allowed topic: explain the relevant schemes below even if the legal texts do not cover them. ") +

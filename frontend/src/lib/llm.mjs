@@ -365,6 +365,9 @@ function reportFailover(stage, config, error) {
     from: providerName(config),
     to: providerName(config.fallback),
     reason: issueName(error),
+    ...(/^[A-Z_0-9]{3,60}$/.test(String(error?.cause?.code || ""))
+      ? { code: error.cause.code }
+      : {}),
   }));
   error.failoverExhausted = true;
 }
