@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import GoogleSignInButton from "./GoogleSignInButton";
 import { LogoFull } from "./Logo";
 
@@ -295,17 +296,71 @@ function Avatar({ profile, user, size }) {
 export function AccountControls({ user, profile, saving, onSignIn, onSignUp, onSettings, onLogout, onFeedback, onDeleteAccount, note }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
+  const menu = useRef(null);
   useEffect(() => {
     if (!open) return;
     const away = (e) => {
-      if (box.current && !box.current.contains(e.target)) setOpen(false);
+      const t = e.target;
+      if (box.current?.contains(t) || menu.current?.contains(t)) return;
+      setOpen(false);
     };
-    const esc = (e) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", away);
+    const esc = (e) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      box.current?.querySelector(".avatarBtn")?.focus({ preventScroll: true });
+    };
+    document.addEventListener("pointerdown", away, true);
+    document.addEventListener("mousedown", away, true);
+    document.addEventListener("touchstart", away, true);
     document.addEventListener("keydown", esc);
     return () => {
-      document.removeEventListener("mousedown", away);
+      document.removeEventListener("pointerdown", away, true);
+      document.removeEventListener("mousedown", away, true);
+      document.removeEventListener("touchstart", away, true);
       document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  // The menu is portalled to <body> so clipped or stacked headers cannot hide it.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const anchor = box.current;
+      const el = menu.current;
+      if (!anchor || !el) return;
+      const rect = anchor.getBoundingClientRect();
+      // The hidden copy (desktop header on mobile, or vice versa) has no size.
+      if (anchor.getClientRects().length === 0 && document.documentElement.getBoundingClientRect().width > 0) {
+        setOpen(false);
+        return;
+      }
+      const vv = window.visualViewport;
+      const gap = 8;
+      const vw = vv ? vv.width : window.innerWidth;
+      const vh = vv ? vv.height : window.innerHeight;
+      const left0 = vv ? vv.offsetLeft : 0;
+      const top0 = vv ? vv.offsetTop : 0;
+      const maxWidth = Math.max(160, vw - gap * 2);
+      el.style.maxWidth = maxWidth + "px";
+      const width = Math.min(el.offsetWidth || 220, maxWidth);
+      let x = rect.right - width;
+      x = Math.min(Math.max(x, left0 + gap), left0 + vw - width - gap);
+      const below = rect.bottom + gap;
+      const available = top0 + vh - below - gap;
+      el.style.left = Math.round(Math.max(gap, x)) + "px";
+      el.style.right = "auto";
+      el.style.top = Math.round(below) + "px";
+      el.style.maxHeight = Math.max(120, Math.floor(available)) + "px";
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    window.visualViewport?.addEventListener("resize", place);
+    window.visualViewport?.addEventListener("scroll", place);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+      window.visualViewport?.removeEventListener("resize", place);
+      window.visualViewport?.removeEventListener("scroll", place);
     };
   }, [open]);
   if (!user)
@@ -334,8 +389,8 @@ export function AccountControls({ user, profile, saving, onSignIn, onSignUp, onS
       >
         <Avatar profile={profile} user={user} />
       </button>
-      {open && (
-        <div className="menu" role="menu">
+      {open && createPortal(
+        <div className="menu menuPortal" role="menu" aria-label="Account" ref={menu}>
           <div className="menuHead">
             {name && <strong>{name}</strong>}
             <small>{user.email}</small>
@@ -388,7 +443,8 @@ export function AccountControls({ user, profile, saving, onSignIn, onSignUp, onS
           >
             {saving ? "Saving…" : "Log out"}
           </button>
-        </div>
+        </div>,
+        document.body,
       )}
     </span>
   );

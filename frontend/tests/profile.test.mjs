@@ -242,3 +242,51 @@ test("Google sign-in and sign-up show a decorative multicolor logo and start Goo
     cleanup();
   }
 });
+
+test("avatar menu renders above clipped containers and closes on outside tap or Escape", async () => {
+  const user = { id: "u1", email: "asha@example.invalid", user_metadata: {} };
+  const hits = [];
+  const view = render(
+    createElement(
+      "div",
+      { style: { overflow: "hidden", height: 40 } },
+      createElement(P.AccountControls, {
+        user,
+        profile: { display_name: "Asha Rao" },
+        onSettings() {},
+        onLogout() {},
+        onFeedback() {},
+        onDeleteAccount: () => hits.push("delete"),
+      }),
+    ),
+  );
+  const avatar = view.getByLabelText("Account menu");
+  await click(avatar);
+  const menu = view.getByRole("menu");
+  assert.equal(menu.parentElement, document.body);
+  assert.equal(view.container.contains(menu), false);
+  for (const name of ["Profile & settings", "Send feedback", "Delete account", "Log out"])
+    assert.ok(view.getByRole("menuitem", { name }));
+
+  // A press inside the menu keeps it open.
+  await act(async () => {
+    menu.dispatchEvent(new dom.window.Event("touchstart", { bubbles: true }));
+  });
+  assert.ok(view.queryByRole("menu"));
+  await act(async () => {
+    document.body.dispatchEvent(new dom.window.Event("touchstart", { bubbles: true }));
+  });
+  assert.equal(view.queryByRole("menu"), null);
+
+  await click(avatar);
+  await act(async () => {
+    document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  assert.equal(view.queryByRole("menu"), null);
+  assert.equal(document.activeElement, avatar);
+
+  await click(avatar);
+  await click(view.getByRole("menuitem", { name: "Delete account" }));
+  assert.deepEqual(hits, ["delete"]);
+  assert.equal(view.queryByRole("menu"), null);
+});

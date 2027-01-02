@@ -1265,3 +1265,23 @@ button:disabled {
   .mobileAccount .signupBtn { padding: 5px 10px; font-size: 14px; }
   .c aside .feedbackMobile, .c .mobileClear { width: 34px; height: 34px; }
 }
+
+/* Account menu rendered on <body>, above every header and chat bar. */
+.menu.menuPortal {
+  position: fixed;
+  z-index: 1000;
+  width: max-content;
+  min-width: 220px;
+  max-width: calc(100vw - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  box-sizing: border-box;
+  background: #fff;
+  color: var(--ink, #23222b);
+}
+.menu.menuPortal .menuHead small { white-space: normal; overflow-wrap: anywhere; }
+.c .menu.menuPortal button { font-size: 15px; white-space: nowrap; }
+@media (min-width: 721px) {
+  .c .menu.menuPortal button { font-weight: 600; }
+}
