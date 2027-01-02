@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   supabasePublicConfig,
   verifySupabaseUser,
@@ -167,6 +168,10 @@ export function createFeedbackHandler({
       "Content-Type": "application/json",
       // The table is insert-only: never ask for the inserted row back.
       Prefer: "return=minimal",
+      // The database enforces a shared per-client limit across serverless instances.
+      "X-Nyaya-Feedback-Client": createHash("sha256")
+        .update("nyaya-feedback:" + ip)
+        .digest("hex"),
     };
     if (token) headers.Authorization = "Bearer " + token;
     else if (!key.startsWith("sb_")) headers.Authorization = "Bearer " + key;
@@ -179,7 +184,16 @@ export function createFeedbackHandler({
         cache: "no-store",
         signal: AbortSignal.timeout(6000),
       });
-      if (!saved.ok) throw new Error("insert failed");
+      if (!saved.ok) {
+        const failure = await saved.json().catch(() => null);
+        if (failure?.message === "feedback_rate_limited")
+          return reply(
+            { error: "You've sent several feedback requests. Please try again in a few minutes." },
+            429,
+            { "Retry-After": "600" },
+          );
+        throw new Error("insert failed");
+      }
     } catch {
       return reply(
         { error: "We couldn't save your feedback. Please try again." },

@@ -213,3 +213,22 @@ test("account menu opens feedback", async () => {
   await act(async () => view.getByText("Send feedback").click());
   assert.equal(opened, 1);
 });
+
+test("shared database rate limit is returned as HTTP 429", async () => {
+  let sentHeaders;
+  const handler = createFeedbackHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test" },
+    fetchImpl: async (_url, options) => {
+      sentHeaders = options.headers;
+      return Response.json({ code: "PT429", message: "feedback_rate_limited" }, { status: 429 });
+    },
+  });
+  const res = await handler(new Request(ORIGIN + "/api/feedback", {
+    method: "POST",
+    headers: { origin: ORIGIN, "content-type": "application/json", "x-forwarded-for": "192.0.2.10" },
+    body: JSON.stringify({ rating: 5 }),
+  }));
+  assert.equal(res.status, 429);
+  assert.ok(res.headers.get("retry-after"));
+  assert.match(sentHeaders["X-Nyaya-Feedback-Client"], /^[0-9a-f]{64}$/);
+});
