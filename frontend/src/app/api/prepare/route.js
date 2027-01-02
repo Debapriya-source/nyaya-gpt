@@ -63,6 +63,7 @@ const SYSTEM =
   "Limit steps to gathering and organising information, preserving evidence, checking official websites, and asking the police, an official authority, a lawyer or legal aid for guidance. " +
   "Do not suggest sending legal notices or cease-and-desist letters, confronting the other person, or filing complaints or lawsuits. Never call another person an infringer, thief, criminal or fraudster. " +
   "For business-name or trademark disputes, do not suggest going to the police. " +
+  "Do not include trademark portals or intellectual property steps unless the conversation is actually about trademarks, brands or intellectual property. " +
   "Understand the actual subject of the conversation: a copied startup name, brand, logo or domain is a business-name or trademark dispute, not theft of physical property. " +
   "Where relevant, point to official or legal-aid routes: for a name or brand dispute, search the name on the official trademark portal ipindia.gov.in; " +
   "for suspected theft, consider contacting the local police station; for free legal aid, NALSA 15100; in immediate danger, 112. " +
