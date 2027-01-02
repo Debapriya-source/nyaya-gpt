@@ -194,6 +194,7 @@ test("searchGovWeb redacts PII and rejects non-whitelisted URLs returned by prov
   clearGovSearchCache();
   let sentBody = null;
   const mockFetch = async (_url, init) => {
+    if (String(_url).endsWith("/rest/v1/rpc/claim_search_quota")) return new Response("true", { status: 200 });
     sentBody = JSON.parse(init.body);
     return new Response(
       JSON.stringify({

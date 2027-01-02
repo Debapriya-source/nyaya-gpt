@@ -5,6 +5,7 @@
 import { GOV_WHITELIST_DOMAINS, isWhitelistedUrl, hostnameOf } from "./gov-whitelist.mjs";
 import { redactPII } from "./redact.mjs";
 import { stripHtmlToText } from "./law-ingest.mjs";
+import { claimSearchQuota } from "./gov-search-quota.mjs";
 
 const SEARCH_TIMEOUT_MS = 6000;
 const PAGE_FETCH_TIMEOUT_MS = 2500;
@@ -14,9 +15,22 @@ const CACHE_TTL_MS = 10 * 60 * 1000;
 const CACHE_MAX = 100;
 
 const cache = new Map();
+let braveBlockedUntil = 0;
 
 export function clearGovSearchCache() {
   cache.clear();
+  braveBlockedUntil = 0;
+}
+
+function nextUtcMonth() {
+  const d = new Date();
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+}
+
+function resetSeconds(res, index, fallback) {
+  const raw = res.headers?.get?.("x-ratelimit-reset")?.split(",")[index]?.trim();
+  const n = raw ? Number(raw) : NaN;
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
 }
 
 export function govSearchConfig(env = process.env) {
@@ -169,7 +183,33 @@ async function braveSearch(query, { apiKey, fetchImpl, signal }) {
     headers: { Accept: "application/json", "X-Subscription-Token": apiKey },
     signal,
   });
+  if (res.status === 402 || res.status === 429) {
+    let code = "";
+    try {
+      code = (await res.json())?.error?.code || "";
+    } catch {}
+    const until =
+      code === "QUOTA_LIMITED" || code === "USAGE_LIMIT_EXCEEDED"
+        ? nextUtcMonth()
+        : res.status === 402
+          ? Date.now() + 15 * 60 * 1000
+          : Date.now() + Math.max(1, resetSeconds(res, 0, 1)) * 1000;
+    braveBlockedUntil = Math.max(braveBlockedUntil, until);
+    const err = new Error("Brave HTTP " + res.status);
+    err.providerLimited = true;
+    throw err;
+  }
   if (!res.ok) throw new Error("Brave HTTP " + res.status);
+
+  // A monthly limit of 0 means Brave has no monthly request limit.
+  const monthLimit = Number(res.headers?.get?.("x-ratelimit-limit")?.split(",")[1]);
+  const remaining = res.headers?.get?.("x-ratelimit-remaining")?.split(",")[1]?.trim();
+  if (monthLimit > 0 && remaining !== undefined && remaining !== "" && Number(remaining) <= 0) {
+    braveBlockedUntil = Math.max(
+      braveBlockedUntil,
+      Date.now() + resetSeconds(res, 1, Math.ceil((nextUtcMonth() - Date.now()) / 1000)) * 1000,
+    );
+  }
   const data = await res.json();
   const items = Array.isArray(data?.web?.results) ? data.web.results : [];
   return items.map((r) => ({
@@ -282,6 +322,8 @@ export async function searchGovWeb(
     maxResults = MAX_RESULTS,
     timeoutMs = SEARCH_TIMEOUT_MS,
     fetchPages = false,
+    ip = "unknown",
+    quotaTimeoutMs = 3000,
   } = {},
 ) {
   const cfg = govSearchConfig(env);
@@ -301,6 +343,20 @@ export async function searchGovWeb(
   }
 
   try {
+    if (cfg.provider === "brave" && Date.now() < braveBlockedUntil) {
+      console.warn("Government search skipped: provider-limit");
+      return { enabled: true, results: [], reason: "provider-limit", redactedQuery: redacted };
+    }
+    const quota = await claimSearchQuota({ env, fetchImpl, ip, timeoutMs: quotaTimeoutMs });
+    if (!quota.allowed) {
+      console.warn("Government search skipped: " + quota.reason);
+      return { enabled: true, results: [], reason: quota.reason, redactedQuery: redacted };
+    }
+    // Another request may have received a provider limit while this claim was pending.
+    if (cfg.provider === "brave" && Date.now() < braveBlockedUntil) {
+      console.warn("Government search skipped: provider-limit");
+      return { enabled: true, results: [], reason: "provider-limit", redactedQuery: redacted };
+    }
     const signal = AbortSignal.timeout(timeoutMs);
     const rawItems =
       cfg.provider === "brave"
@@ -354,6 +410,10 @@ export async function searchGovWeb(
     cache.set(cacheKey, { ts: Date.now(), value });
     return value;
   } catch (err) {
+    if (err?.providerLimited) {
+      console.warn("Government search skipped: provider-limit");
+      return { enabled: true, results: [], reason: "provider-limit", redactedQuery: redacted };
+    }
     return {
       enabled: true,
       results: [],

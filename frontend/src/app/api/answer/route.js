@@ -195,7 +195,7 @@ function formatSourceBlock(r) {
   );
 }
 
-async function retrieveAllSources(queryText, memory) {
+async function retrieveAllSources(queryText, memory, ip) {
   let effectiveQuery = queryText;
   let local = searchLaws(effectiveQuery, 4);
   if (memory.length && local.mode !== "answer" && local.reason !== "schemes") {
@@ -261,7 +261,7 @@ async function retrieveAllSources(queryText, memory) {
   const searched =
     merged.weak || !records.length || needsOfficialGuidance(effectiveQuery, records);
   if (searched) {
-    const web = await searchGovWeb(redactPII(effectiveQuery).text, { fetchPages: true });
+    const web = await searchGovWeb(redactPII(effectiveQuery).text, { fetchPages: true, ip });
     if (web.results.length) {
       // Give official web sources room within the context budget.
       records.splice(0, records.length, ...web.results.slice(0, 3), ...records.slice(0, 3));
@@ -335,7 +335,7 @@ export async function POST(request) {
   if (["danger", "fraud", "schemes"].includes(legacy.key))
     return ndjson([{ type: "refuse", reason: legacy.key }]);
 
-  const found = await retrieveAllSources(question, memory);
+  const found = await retrieveAllSources(question, memory, ip);
   if (found.refuse) return ndjson([{ type: "refuse", reason: found.refuse }]);
   const records = found.records;
   if (!records.length) return ndjson([{ type: "refuse", reason: "none" }]);
@@ -459,6 +459,7 @@ export async function POST(request) {
         if (signaled) {
           const web = await searchGovWeb(redactPII(found.effectiveQuery || question).text, {
             fetchPages: true,
+            ip,
           });
           let replacement = "";
           if (web.results.length && !request.signal.aborted) {

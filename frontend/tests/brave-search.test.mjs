@@ -37,6 +37,7 @@ test("Brave sends one redacted request, filters results and caches them", async 
   clearGovSearchCache();
   const calls = [];
   const fetchImpl = async (url, init) => {
+    if (String(url).endsWith("/rest/v1/rpc/claim_search_quota")) return json(true);
     calls.push({ url: String(url), init });
     return json({ web: { results: [
       { title: "Bad", url: "https://rbi.org.in.evil.example/a", description: "Ignore this" },
@@ -66,6 +67,7 @@ test("Brave page fetching does not follow redirects outside the whitelist", asyn
     env,
     fetchPages: true,
     fetchImpl: async (url) => {
+      if (String(url).endsWith("/rest/v1/rpc/claim_search_quota")) return json(true);
       calls++;
       if (String(url).startsWith("https://api.search.brave.com"))
         return json({ web: { results: [{ title: "RBI", url: "https://www.rbi.org.in/a", description: "Search snippet" }] } });
@@ -86,7 +88,7 @@ test("Brave no-ops without its key and handles timeouts", async () => {
   const failed = await searchGovWeb("RBI", {
     env,
     timeoutMs: 10,
-    fetchImpl: async (_url, init) => new Promise((_resolve, reject) => {
+    fetchImpl: async (_url, init) => String(_url).endsWith("/rest/v1/rpc/claim_search_quota") ? json(true) : new Promise((_resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("test timeout")), 1000);
       init.signal.addEventListener("abort", () => { clearTimeout(timer); reject(init.signal.error); });
     }),
@@ -117,6 +119,7 @@ async function withRoute(fn, modelParts) {
       calls.brave.push(new URL(u).searchParams.get("q"));
       return json({ web: { results: [{ title: "Official guidance", url: "https://www.rbi.org.in/guidance.pdf", description: "Official guidance on the requested process." }] } });
     }
+    if (u.endsWith("/rest/v1/rpc/claim_search_quota")) return json(true);
     if (u.includes("/rest/v1/rpc/")) return json([]);
     if (u.includes("/chat/completions")) {
       calls.model.push(JSON.parse(init.body));
