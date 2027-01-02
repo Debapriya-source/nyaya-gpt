@@ -1,232 +1,499 @@
-import Directory from "./Directory";
-import { useState } from "react";
-import { catalogue, check } from "../lib/schemes.mjs";
-const yes = ["Unsure", "Yes", "No"];
-// Optional profile details (date of birth, gender) prefill the form; the user can change them.
-function hintAge(hint) {
-  if (!hint?.date_of_birth) return undefined;
-  const dob = new Date(hint.date_of_birth + "T00:00:00");
-  if (Number.isNaN(dob.getTime())) return undefined;
-  const now = new Date();
-  let age = now.getFullYear() - dob.getFullYear();
-  if (now.getMonth() < dob.getMonth() || (now.getMonth() === dob.getMonth() && now.getDate() < dob.getDate())) age--;
-  return age >= 18 && age <= 120 ? age : undefined;
-}
-const hintGender = (hint) =>
-  ({ woman: "Woman", man: "Man", another_gender: "Another gender", prefer_not_to_say: "Prefer not to say" })[hint?.gender];
-const questions = [
-  ["gender", "Gender", ["Prefer not to say", "Woman", "Man", "Another gender"]],
-  ["account", "Bank or post office account?", yes],
-  ["tax", "Current or former income taxpayer?", yes],
-  ["lpg", "LPG connection in your household?", yes],
-  ["poor", "Meet PMUY poor household criteria?", yes],
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { STATES } from "./Profile";
+import {
+  STATUS_OPTIONS,
+  INCOME_OPTIONS,
+  CASTE_OPTIONS,
+  ageFromDob,
+} from "../lib/scheme-eligibility.mjs";
+
+const GENDER_OPTIONS = [
+  ["", "Prefer not to say"],
+  ["woman", "Woman"],
+  ["man", "Man"],
+  ["another_gender", "Another gender"],
 ];
-function Source({ item }) {
-  return (
-    <a className="link" href={item[7]} target="_blank" rel="noreferrer">
-      Official rules ↗
-    </a>
-  );
-}
-export default function Schemes({ hint } = {}) {
-  const [profile, set] = useState(null),
-    [mode, view] = useState("form"),
-    [chosen, pick] = useState([]),
-    [category, filter] = useState("All");
-  const ids = catalogue
-    .map((_, i) => i)
-    .filter(
-      (i) =>
-        profile &&
-        check(i, profile) &&
-        (category === "All" || catalogue[i][2] === category),
-    );
-  const show = (s) => {
-    view(s);
-    window.scrollTo(0, 0);
+
+const DISABILITY_OPTIONS = [
+  ["no", "No"],
+  ["yes", "Yes"],
+  ["", "Show all (include disability schemes)"],
+];
+
+const PAGE_SIZE = 24;
+
+function initialForm(hint) {
+  const age = hint?.date_of_birth ? ageFromDob(hint.date_of_birth) : null;
+  const gender =
+    hint?.gender && hint.gender !== "prefer_not_to_say" ? hint.gender : "";
+  const state = hint?.state && STATES.includes(hint.state) ? hint.state : "";
+  return {
+    age: age !== null ? String(age) : "",
+    state,
+    gender,
+    status: "",
+    income: "",
+    caste: "",
+    disability: "no",
+    q: "",
   };
-  if (mode === "form")
-    return (
-      <>
-        <h1>Find schemes for you</h1>
-        <Directory />
-        <h2>Check eligibility</h2>
-        <p>
-          Check five national programmes for new applicants. Your answers stay
-          in this tab.
-        </p>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            set(Object.fromEntries(new FormData(e.currentTarget)));
-            filter("All");
-            pick([]);
-            show("results");
-          }}
-        >
-          <div className="fields">
-            <label>
-              Age in years
-              <input
-                type="number"
-                min="18"
-                max="120"
-                required
-                name="age"
-                defaultValue={profile?.age ?? hintAge(hint)}
-              />
-            </label>
-            {questions.map(([k, text, opts]) => (
-              <label key={k}>
-                {text}
-                <select name={k} defaultValue={profile?.[k] ?? (k === "gender" ? hintGender(hint) : undefined)}>
-                  {opts.map((o) => (
-                    <option key={o}>{o}</option>
-                  ))}
-                </select>
-              </label>
-            ))}
-          </div>
-          <p>
-            Gender and household details help screen for Ujjwala. Choose
-            “Unsure” to leave a question open.{" "}
-            <a
-              href="https://www.pmuy.gov.in/"
-              className="link"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Check household criteria ↗
-            </a>
-          </p>
-          <button className="action">Show suggestions →</button>
-        </form>
-      </>
-    );
-  if (mode === "compare")
-    return (
-      <>
-        <button className="link" onClick={() => show("results")}>
-          ← Change selection
-        </button>
-        <h2>Compare schemes</h2>
-        <p>Age {profile.age} · New applications</p>
-        <div className="tablewrap">
-          <table>
-            <tbody>
-              {[
-                "Programme",
-                "Purpose",
-                "Entry age",
-                "Cost",
-                "Profile fit",
-                "Verify first",
-                "Source",
-              ].map((name, r) => (
-                <tr key={name}>
-                  <th>{name}</th>
-                  {chosen.map((i) => {
-                    const d = catalogue[i];
-                    return (
-                      <td key={i}>
-                        {
-                          [
-                            d[0],
-                            d[1],
-                            d[3] + (d[4] ? "–" + d[4] : "+"),
-                            d[5],
-                            check(i, profile),
-                            d[6],
-                            <Source key={i} item={d} />,
-                          ][r]
-                        }
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p>
-          Terms and exclusions apply. Check current conditions with each
-          authority.
-        </p>
-      </>
-    );
+}
+
+function buildQuery(form, { category, level, offset }) {
+  const params = new URLSearchParams();
+  if (form.age !== "") params.set("age", String(form.age).trim());
+  if (form.state) params.set("state", form.state);
+  if (form.gender) params.set("gender", form.gender);
+  if (form.status) params.set("status", form.status);
+  if (form.income) params.set("income", form.income);
+  if (form.caste) params.set("caste", form.caste);
+  if (form.disability) params.set("disability", form.disability);
+  if (form.q.trim()) params.set("q", form.q.trim());
+  if (category && category !== "All") params.set("category", category);
+  if (level && level !== "All") params.set("level", level);
+  params.set("limit", String(PAGE_SIZE));
+  params.set("offset", String(offset || 0));
+  return "/api/schemes?" + params.toString();
+}
+
+export default function Schemes({ hint } = {}) {
+  const [form, setForm] = useState(() => initialForm(hint));
+  const [submitted, setSubmitted] = useState(null);
+  const [category, setCategory] = useState("All");
+  const [level, setLevel] = useState("All");
+  const [data, setData] = useState(null);
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState("");
+  const resultsRef = useRef(null);
+
+  const prefilled = Boolean(
+    hint && (hint.date_of_birth || hint.state || (hint.gender && hint.gender !== "prefer_not_to_say")),
+  );
+
+  async function runSearch(nextForm, { nextCategory = "All", nextLevel = "All", offset = 0, append = false, scroll = false } = {}) {
+    if (append) setLoadingMore(true);
+    else setLoading(true);
+    setError("");
+    try {
+      const res = await fetch(
+        buildQuery(nextForm, { category: nextCategory, level: nextLevel, offset }),
+      );
+      if (!res.ok) throw new Error("Search failed");
+      const json = await res.json();
+      setData(json);
+      setItems((prev) => (append ? [...prev, ...(json.schemes || [])] : json.schemes || []));
+      setSubmitted(nextForm);
+      setCategory(nextCategory);
+      setLevel(nextLevel);
+      if (scroll && resultsRef.current) {
+        resultsRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    } catch {
+      setError("Could not load schemes right now. Please try again.");
+    } finally {
+      setLoading(false);
+      setLoadingMore(false);
+    }
+  }
+
+  // If the signed-in user already has profile details, pre-run their search once.
+  useEffect(() => {
+    if (prefilled) {
+      runSearch(initialForm(hint), { nextCategory: "All", nextLevel: "All", offset: 0 });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function updateField(key, value) {
+    setForm((prev) => ({ ...prev, [key]: value }));
+  }
+
+  function onSubmit(e) {
+    e.preventDefault();
+    runSearch(form, { nextCategory: "All", nextLevel: "All", offset: 0, scroll: true });
+  }
+
+  function onReset() {
+    const fresh = {
+      age: "",
+      state: "",
+      gender: "",
+      status: "",
+      income: "",
+      caste: "",
+      disability: "no",
+      q: "",
+    };
+    setForm(fresh);
+    setSubmitted(null);
+    setData(null);
+    setItems([]);
+    setCategory("All");
+    setLevel("All");
+    setError("");
+  }
+
+  function pickCategory(cat) {
+    if (!submitted) return;
+    runSearch(submitted, { nextCategory: cat, nextLevel: level, offset: 0 });
+  }
+
+  function pickLevel(lvl) {
+    if (!submitted) return;
+    runSearch(submitted, { nextCategory: category, nextLevel: lvl, offset: 0 });
+  }
+
+  function loadMore() {
+    if (!submitted || !data?.hasMore || loadingMore) return;
+    runSearch(submitted, {
+      nextCategory: category,
+      nextLevel: level,
+      offset: items.length,
+      append: true,
+    });
+  }
+
+  const capturedLabel = data?.captured
+    ? new Date(data.captured).toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
+    : "";
+
   return (
-    <>
-      <div className="row spread">
-        <h1>Suggested schemes</h1>
-        <button className="outline" onClick={() => show("form")}>
-          Edit profile
-        </button>
-      </div>
-      <p>
-        Age {profile.age} · {ids.length} results from five programmes. This
-        initial screen does not confirm eligibility.{" "}
-        <a
-          className="link"
-          href="https://www.myscheme.gov.in/"
-          target="_blank"
-          rel="noreferrer"
-        >
-          Explore more on myScheme ↗
-        </a>
-      </p>
-      <label>
-        Category
-        <select value={category} onChange={(e) => filter(e.target.value)}>
-          {["All", "Insurance", "Pension", "Household", "Health"].map((s) => (
-            <option key={s}>{s}</option>
-          ))}
-        </select>
-      </label>
-      {ids.map((i) => {
-        const d = catalogue[i],
-          selected = chosen.includes(i);
-        return (
-          <div key={i} className="item">
-            <div>
-              <div className="category">{d[1]}</div>
-              <h3>{d[0]}</h3>
-              <p>{check(i, profile)}</p>
-              <small>
-                {d[5]} · <Source item={d} />
-              </small>
-            </div>
-            <label className="pick">
-              <input
-                type="checkbox"
-                aria-label={"Compare " + d[0]}
-                checked={selected}
-                disabled={!selected && chosen.length >= 3}
-                onChange={() =>
-                  pick(
-                    selected ? chosen.filter((x) => x !== i) : [...chosen, i],
-                  )
-                }
-              />{" "}
-              Compare
-            </label>
-          </div>
-        );
-      })}
-      {!ids.length && (
+    <div className="schemesPage">
+      <div className="schemesHead">
+        <h1>Government scheme finder</h1>
         <p>
-          No matches here. Try another category or check the official portal.
+          Enter your age, state and background to find central and state
+          government schemes you may qualify for — including scholarships,
+          pensions, insurance, housing, farming and unemployment support.
+        </p>
+      </div>
+
+      {prefilled && (
+        <p className="subtle schemeNotice" role="status">
+          Prefilled from your saved profile. You can adjust any field below
+          before searching.
         </p>
       )}
-      <div className="toolbar">
-        <span>{chosen.length} of 3 selected</span>
-        <button
-          className="action"
-          disabled={chosen.length < 2}
-          onClick={() => show("compare")}
-        >
-          Compare →
-        </button>
+
+      <form className="schemeForm" onSubmit={onSubmit} aria-label="Scheme eligibility form">
+        <div className="fields schemeFields">
+          <label>
+            Age (years)
+            <input
+              type="number"
+              name="age"
+              min="0"
+              max="120"
+              inputMode="numeric"
+              placeholder="e.g. 25"
+              value={form.age}
+              onChange={(e) => updateField("age", e.target.value)}
+            />
+          </label>
+
+          <label>
+            State / Union Territory
+            <select
+              name="state"
+              value={form.state}
+              onChange={(e) => updateField("state", e.target.value)}
+            >
+              <option value="">All India (Central &amp; all states)</option>
+              {STATES.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label>
+            Gender
+            <select
+              name="gender"
+              value={form.gender}
+              onChange={(e) => updateField("gender", e.target.value)}
+            >
+              {GENDER_OPTIONS.map(([val, label]) => (
+                <option key={val || "any"} value={val}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label>
+            Occupation / Status
+            <select
+              name="status"
+              value={form.status}
+              onChange={(e) => updateField("status", e.target.value)}
+            >
+              {STATUS_OPTIONS.map(([val, label]) => (
+                <option key={val || "any"} value={val}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label>
+            Annual family income
+            <select
+              name="income"
+              value={form.income}
+              onChange={(e) => updateField("income", e.target.value)}
+            >
+              {INCOME_OPTIONS.map(([val, label]) => (
+                <option key={val || "any"} value={val}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label>
+            Social category
+            <select
+              name="caste"
+              value={form.caste}
+              onChange={(e) => updateField("caste", e.target.value)}
+            >
+              {CASTE_OPTIONS.map(([val, label]) => (
+                <option key={val || "any"} value={val}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label>
+            Person with disability
+            <select
+              name="disability"
+              value={form.disability}
+              onChange={(e) => updateField("disability", e.target.value)}
+            >
+              {DISABILITY_OPTIONS.map(([val, label]) => (
+                <option key={val || "all"} value={val}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label>
+            Keyword (optional)
+            <input
+              type="search"
+              name="q"
+              placeholder="e.g. insurance, pension, BHARSHA"
+              value={form.q}
+              onChange={(e) => updateField("q", e.target.value)}
+            />
+          </label>
+        </div>
+
+        <div className="row schemeActions">
+          <button type="submit" className="action" disabled={loading}>
+            {loading ? "Searching…" : "Find eligible schemes →"}
+          </button>
+          <button type="button" className="outline" onClick={onReset}>
+            Reset
+          </button>
+        </div>
+      </form>
+
+      {error && (
+        <p className="subtle" role="alert">
+          {error}
+        </p>
+      )}
+
+      <div ref={resultsRef} className="schemeResults">
+        {data && (
+          <>
+            <div className="schemeSummary" role="status">
+              <div>
+                <strong>
+                  {data.total.toLocaleString("en-IN")} matching{" "}
+                  {data.total === 1 ? "scheme" : "schemes"}
+                </strong>
+                {category !== "All" ? (
+                  <span>
+                    {" "}
+                    in {category}
+                    {submitted?.state ? ` for ${submitted.state}` : ""}
+                  </span>
+                ) : submitted?.state ? (
+                  <span>
+                    {" "}
+                    for {submitted.state} ({data.stateCount} state ·{" "}
+                    {data.centralCount} central)
+                  </span>
+                ) : (
+                  <span>
+                    {" "}
+                    ({data.centralCount} central · {data.stateCount} state)
+                  </span>
+                )}
+              </div>
+              <small>
+                Source:{" "}
+                <a
+                  className="link"
+                  href="https://www.myscheme.gov.in/"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  myScheme.gov.in ↗
+                </a>
+                {capturedLabel ? ` · Updated ${capturedLabel}` : ""} ·{" "}
+                {data.catalogTotal.toLocaleString("en-IN")} schemes indexed.
+                Matches are indicative — verify full eligibility on the official
+                scheme page before applying.
+              </small>
+            </div>
+
+            {submitted?.state && (
+              <div className="schemeTabs" role="tablist" aria-label="Filter by government level">
+                {[
+                  ["All", `All (${data.unfilteredTotal})`],
+                  ["State", `${submitted.state} (${data.stateCount})`],
+                  ["Central", `Central (${data.centralCount})`],
+                ].map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    role="tab"
+                    aria-selected={level === val}
+                    className={"schemeTab" + (level === val ? " activeTab" : "")}
+                    onClick={() => pickLevel(val)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {data.categories?.length > 0 && (
+              <div className="schemeChips" aria-label="Filter by category">
+                <button
+                  type="button"
+                  className={"schemeChip" + (category === "All" ? " activeChip" : "")}
+                  onClick={() => pickCategory("All")}
+                >
+                  All ({data.unfilteredTotal})
+                </button>
+                {data.categories.map((c) => (
+                  <button
+                    key={c.name}
+                    type="button"
+                    className={"schemeChip" + (category === c.name ? " activeChip" : "")}
+                    onClick={() => pickCategory(c.name)}
+                  >
+                    {c.name} ({c.count})
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {items.length === 0 ? (
+              <p className="subtle">
+                No schemes matched all selected filters. Try choosing “All” for
+                category or clearing a filter.
+              </p>
+            ) : (
+              <div className="schemeList">
+                {items.map((s) => (
+                  <article key={s.id} className="schemeCard">
+                    <div className="schemeCardTop">
+                      <span
+                        className={
+                          "schemeBadge " +
+                          (s.level === "State" ? "badgeState" : "badgeCentral")
+                        }
+                      >
+                        {s.level === "State"
+                          ? s.states?.[0] || "State"
+                          : "Central"}
+                      </span>
+                      {s.categories?.[0] && (
+                        <span className="schemeCat">{s.categories[0]}</span>
+                      )}
+                    </div>
+
+                    <h3>
+                      <a
+                        className="schemeTitleLink"
+                        href={s.url}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {s.name}
+                      </a>
+                    </h3>
+
+                    {s.ministry && (
+                      <small className="schemeMinistry">{s.ministry}</small>
+                    )}
+
+                    {s.desc && <p className="schemeDesc">{s.desc}</p>}
+
+                    {s.reasons?.length > 0 && (
+                      <div className="schemeReasons" aria-label="Why it matched">
+                        {s.reasons.map((r, i) => (
+                          <span key={i} className="schemeReason">
+                            ✓ {r}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="schemeCardFoot">
+                      <a
+                        className="link"
+                        href={s.url}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Official details ↗
+                      </a>
+                      {s.age && (s.age[0] > 0 || s.age[1] < 99) && (
+                        <small>
+                          Age {s.age[0]}–{s.age[1]}
+                        </small>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+
+            {data.hasMore && (
+              <div className="schemeMore">
+                <button
+                  type="button"
+                  className="outline"
+                  onClick={loadMore}
+                  disabled={loadingMore}
+                >
+                  {loadingMore
+                    ? "Loading more…"
+                    : `Show more schemes (${items.length} of ${data.total})`}
+                </button>
+              </div>
+            )}
+          </>
+        )}
       </div>
-    </>
+    </div>
   );
 }

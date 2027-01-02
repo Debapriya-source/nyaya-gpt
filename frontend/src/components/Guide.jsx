@@ -1031,7 +1031,7 @@ export default function Guide({
                 For adults in India. This pilot covers Articles 14, 19 and 21,
                 the definition in BNS §303, search across 358 BNS section
                 headings and indexed terms, emergency and cyber fraud contacts,
-                and five central schemes. It offers topic summaries. Signed-in
+                and central and state government schemes from myScheme. It offers topic summaries. Signed-in
                 chats and notes are stored in Supabase until you delete them.
                 Guest chats stay in this tab until cleared, closed or idle for
                 30 minutes.

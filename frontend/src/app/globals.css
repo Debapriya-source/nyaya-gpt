@@ -1007,3 +1007,50 @@ button:disabled {
  .c .botRow .avatar {flex-basis:30px;width:30px;height:30px}
  .c .turn .avatar .brandMark {width:27px}
 }
+
+/* Government Scheme Eligibility Finder */
+.schemesPage {max-width:860px}
+.schemesHead p {color:var(--muted);margin-top:8px}
+.schemeNotice {margin:14px 0}
+.schemeForm {background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin:18px 0}
+.schemeForm:focus-within {box-shadow:none;border-color:var(--accent)}
+.schemeFields {margin:0 0 16px;gap:14px}
+.schemeFields label {display:flex;flex-direction:column;gap:5px;font-size:13.5px;font-weight:500;color:var(--ink)}
+.schemeFields input,.schemeFields select {width:100%;padding:9px 11px;border:1px solid #d6d5e1;border-radius:10px;background:#fff;font-size:14.5px;color:var(--ink)}
+.schemeFields input:focus,.schemeFields select:focus {outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+.schemeActions {gap:12px}
+.schemeActions .action {border-radius:24px;padding:10px 20px}
+.schemeResults {margin-top:22px}
+.schemeSummary {padding:14px 18px;background:#f6f5fc;border-radius:12px;margin-bottom:14px;display:flex;flex-direction:column;gap:4px}
+.schemeSummary strong {font-size:16px;color:var(--ink)}
+.schemeTabs {display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.schemeTab {padding:7px 14px;border:1px solid #d6d5e1;border-radius:20px;font-size:13.5px;font-weight:500;background:#fff;color:var(--ink)}
+.schemeTab:hover {text-decoration:none;border-color:var(--accent);color:var(--accent)}
+.schemeTab.activeTab {background:var(--accent);border-color:var(--accent);color:#fff}
+.schemeChips {display:flex;gap:7px;flex-wrap:wrap;margin:12px 0 18px}
+.schemeChip {padding:6px 12px;border:1px solid #e0dfec;border-radius:18px;font-size:12.5px;background:#fff;color:#4a4663;line-height:1.3}
+.schemeChip:hover {text-decoration:none;border-color:var(--accent);color:var(--accent)}
+.schemeChip.activeChip {background:#ece8ff;border-color:var(--accent);color:var(--accent);font-weight:600}
+.schemeList {display:flex;flex-direction:column;gap:14px}
+.schemeCard {border:1px solid var(--line);border-radius:14px;padding:16px 18px;background:#fff;display:flex;flex-direction:column;gap:7px}
+.schemeCardTop {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.schemeBadge {display:inline-block;padding:2px 9px;border-radius:12px;font-size:11.5px;font-weight:600;letter-spacing:.2px}
+.badgeState {background:#fff2e5;color:#9a4400;border:1px solid #f7cfa6}
+.badgeCentral {background:#edf1ff;color:#1e3a8a;border:1px solid #c7d6ff}
+.schemeCat {font-size:12.5px;color:var(--muted)}
+.schemeCard h3 {font-size:17px;font-weight:600;line-height:1.35;margin:0}
+.schemeTitleLink {color:var(--ink);text-decoration:none}
+.schemeTitleLink:hover {color:var(--accent);text-decoration:underline}
+.schemeMinistry {color:var(--muted);font-size:12.5px}
+.schemeDesc {margin:2px 0 4px;font-size:14px;line-height:1.5;color:#2f2d3e}
+.schemeReasons {display:flex;gap:6px;flex-wrap:wrap;margin:2px 0}
+.schemeReason {display:inline-block;padding:3px 9px;border-radius:10px;font-size:12px;background:#eef8f4;color:#1c5d49}
+.schemeCardFoot {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:4px;padding-top:8px;border-top:1px solid #f0eff6}
+.schemeMore {margin:20px 0 8px;text-align:center}
+@media (max-width:720px) {
+  .schemeFields {grid-template-columns:1fr;gap:12px}
+  .schemeForm {padding:14px 14px}
+  .schemeCard {padding:14px 14px}
+  .schemeChips {flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px;-webkit-overflow-scrolling:touch}
+  .schemeChip {flex:0 0 auto;white-space:nowrap}
+}

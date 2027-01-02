@@ -1,0 +1,41 @@
+name: Refresh myScheme Catalog
+
+on:
+  schedule:
+    # Weekly on Sunday at 02:30 UTC (08:00 AM IST)
+    - cron: "30 2 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Refresh myScheme catalog
+        working-directory: frontend
+        run: node scripts/refresh-schemes.mjs
+      - name: Run unit tests
+        working-directory: frontend
+        run: npm test
+      - name: Commit updated catalog if changed
+        run: |
+          if git diff --quiet frontend/src/lib/schemes_catalog.json; then
+            echo "No catalog changes."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add frontend/src/lib/schemes_catalog.json
+          git commit -m "chore(schemes): weekly myScheme catalog refresh"
+          git push origin HEAD:v3
