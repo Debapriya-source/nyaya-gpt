@@ -1057,7 +1057,10 @@ export default function Guide({
                 conversational memory within each chat, with chats and notes
                 stored in Supabase until you delete them. Optional profile
                 details are used only to suggest schemes. Guest chats stay in
-                this tab until cleared, closed or idle for 30 minutes.
+                this tab until cleared, closed or idle for 30 minutes. Before your
+                question and recent chat history are sent to the AI provider,
+                personal identifiers such as phone numbers, email addresses,
+                Aadhaar, PAN and similar IDs are hidden.
               </p>
               <p>
                 <strong>Not covered yet:</strong> Case law and court judgments,
