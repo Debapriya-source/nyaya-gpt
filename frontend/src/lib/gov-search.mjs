@@ -84,10 +84,10 @@ const TOPICS = [
   [/\bpolice\b|\bfir\b|\bcriminal\b|\bcrime\b|\bpassport\b|\bvisa\b|\bcitizenship\b|\bforeigners?\b|\bprison\b|\bncrb\b|\bmha\b|\bhome ministry\b/i, ["mha.gov.in", "ncrb.gov.in", "indiacode.gov.in", "india.gov.in"]],
   [/\bsupreme court\b|\bhigh court\b|\bjudg(?:e)?ments?\b|\bcourts?\b|\bjudicia\w*|\bappeals?\b|\bcase status\b|\becourts\b/i, ["sci.gov.in", "ecourts.gov.in", "judgments.ecourts.gov.in", "doj.gov.in"]],
   [/\bscheme\w*|\byojana\b|\bsubsid\w*|\bpension\w*|\bscholarship\w*/i, ["myscheme.gov.in", "india.gov.in", "pib.gov.in"]],
-  [/\bgazette\b|\bamended\b|\bamends?\b|\bamendments?\b|\bbill\b|\bnew act\b|\blegislat\w*|\bordinance\b/i, ["egazette.gov.in", "legislative.gov.in", "indiacode.gov.in", "prsindia.org", "pib.gov.in"]],
+  [/\bgazette\b|\bamended\b|\bamends?\b|\bamendments?\b|\bbill\b|\bnew act\b|\blegislat\w*|\bordinance\b/i, ["egazette.gov.in", "legislative.gov.in", "indiacode.gov.in", "pib.gov.in"]],
 ];
 
-const DEFAULT_DOMAINS = ["indiacode.gov.in", "india.gov.in", "pib.gov.in", "legislative.gov.in", "sci.gov.in", "prsindia.org"];
+const DEFAULT_DOMAINS = ["indiacode.gov.in", "india.gov.in", "pib.gov.in", "legislative.gov.in", "sci.gov.in"];
 
 function topicDomains(query) {
   // A question that names one regulator is best searched on that regulator's site.

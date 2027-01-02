@@ -1,4 +1,4 @@
-// Whitelisted official Indian government & legislative websites for fallback web search.
+// Whitelisted official Indian government, court and regulator websites for fallback web search.
 // Add or remove domains here to adjust search scope.
 
 export const GOV_WHITELIST_DOMAINS = Object.freeze([
@@ -29,11 +29,10 @@ export const GOV_WHITELIST_DOMAINS = Object.freeze([
   "myscheme.gov.in",
   "india.gov.in",
   "pib.gov.in",
-  "prsindia.org",
 ]);
 
 /**
- * Returns true strictly when urlStr is an http(s) URL whose hostname equals
+ * Returns true strictly when urlStr is an HTTPS URL whose hostname equals
  * or is a subdomain of one of GOV_WHITELIST_DOMAINS.
  */
 export function isWhitelistedUrl(urlStr, domains = GOV_WHITELIST_DOMAINS) {
@@ -44,7 +43,8 @@ export function isWhitelistedUrl(urlStr, domains = GOV_WHITELIST_DOMAINS) {
   } catch {
     return false;
   }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+  if (parsed.protocol !== "https:") return false;
+  if (parsed.username || parsed.password || parsed.port) return false;
   const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
   if (!host) return false;
   return domains.some((d) => {

@@ -160,7 +160,7 @@ test("extractCitedIds parses generic central acts, aliases, legacy 4-source acts
 test("whitelist enforcement strictly allows official domains and rejects lookalikes", () => {
   assert.ok(GOV_WHITELIST_DOMAINS.includes("indiacode.nic.in"));
   assert.ok(GOV_WHITELIST_DOMAINS.includes("ipindia.gov.in"));
-  assert.ok(GOV_WHITELIST_DOMAINS.includes("prsindia.org"));
+  assert.equal(GOV_WHITELIST_DOMAINS.includes("prsindia.org"), false);
 
   assert.equal(isWhitelistedUrl("https://indiacode.gov.in/handle/123456789/516625"), true);
   assert.equal(isWhitelistedUrl("https://www.ipindia.gov.in/trade-marks.htm"), true);
