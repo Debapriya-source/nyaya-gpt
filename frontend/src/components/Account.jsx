@@ -2,6 +2,14 @@
 import { useEffect, useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 import Guide from "./Guide";
+import {
+  Welcome,
+  AuthDialog,
+  AccountControls,
+  Onboarding,
+  Settings,
+  WELCOME_KEY,
+} from "./Profile";
 
 // Only the official origin may default to the hosted project.
 const officialSite = () => location.origin === "https://nyayagpt.debapriyadas.com";
@@ -21,7 +29,6 @@ function connect() {
     auth: { storage: sessionStorage, flowType: "pkce" },
   }));
 }
-const redirect = () => location.origin + "/";
 const signOut = async (auth) => {
   const { error } = await auth.signOut({ scope: "local" });
   if (error) alert("Could not sign out. Close this tab to end this session.");
@@ -92,6 +99,68 @@ export default function Account({ cloud, answers }) {
   }, [saving]);
   const [session, set] = useState(null),
     [error, report] = useState("");
+  const [profile, setProfile] = useState(null);
+  const [authMode, setAuthMode] = useState(null); // "signup" | "signin" | "forgot" | "sent"
+  const [welcome, setWelcome] = useState(false);
+  const [settings, setSettings] = useState(false);
+  const [google, setGoogle] = useState(false);
+  const [elsewhere, setElsewhere] = useState(false);
+  useEffect(() => {
+    Promise.resolve().then(() => {
+      setGoogle(googleEnabled());
+      setElsewhere(!officialSite());
+      let dismissed = false;
+      try {
+        dismissed = localStorage.getItem(WELCOME_KEY) === "1";
+      } catch {}
+      // Supabase sends sign-in links back with ?code= or an error; don't cover those.
+      const returning = /[?&#](code|error|error_description)=/.test(
+        location.search + location.hash,
+      );
+      if (!dismissed && !returning) setWelcome(true);
+    });
+  }, []);
+  const dismissWelcome = () => {
+    setWelcome(false);
+    try {
+      localStorage.setItem(WELCOME_KEY, "1");
+    } catch {}
+  };
+  const userId = session?.user?.id;
+  useEffect(() => {
+    let live = true;
+    if (!userId || !session?.api) {
+      Promise.resolve().then(() => live && setProfile(null));
+      return;
+    }
+    const api = session.api;
+    const user = session.user;
+    (async () => {
+      try {
+        let { data } = await api.from("profiles").select("*").eq("id", userId).maybeSingle();
+        if (!data) {
+          // The sign-up trigger normally creates this row; create it if missing.
+          const meta = user.user_metadata || {};
+          await api.from("profiles").upsert(
+            {
+              id: userId,
+              display_name: meta.full_name || meta.name || null,
+              avatar_url: meta.avatar_url || meta.picture || null,
+            },
+            { onConflict: "id", ignoreDuplicates: true },
+          );
+          ({ data } = await api.from("profiles").select("*").eq("id", userId).maybeSingle());
+        }
+        if (live) setProfile(data || null);
+      } catch {
+        if (live) setProfile(null);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
   useEffect(() => {
     let live = true,
       version = 0,
@@ -193,7 +262,27 @@ export default function Account({ cloud, answers }) {
       );
     }
   }
+  async function saveProfile(patch) {
+    const api = session.api;
+    const id = session.user.id;
+    const row = { id, ...patch, updated_at: new Date().toISOString() };
+    const data = await checked(
+      api.from("profiles").upsert(row, { onConflict: "id" }).select().maybeSingle(),
+    );
+    setProfile(data || { ...(profile || {}), ...patch });
+  }
+  const signOutNow = () => signOut(session.api.auth);
+  const note =
+    elsewhere && !user ? (
+      <small className="subtle originNote">
+        Sign-in is available at{" "}
+        <a className="link" href="https://nyayagpt.debapriyadas.com">
+          nyayagpt.debapriyadas.com
+        </a>
+      </small>
+    ) : null;
   return (
+    <>
     <Guide
       key={user?.id || "guest"}
       cloud={cloud}
@@ -213,187 +302,64 @@ export default function Account({ cloud, answers }) {
         return pending.current;
       }}
       idle={() => {
-        if (user) signOut(api.auth);
+        if (user) signOutNow();
         else location.reload();
       }}
-      account={<Login api={api} user={user} saving={saving} />}
+      account={
+        <AccountControls
+          user={user}
+          profile={profile}
+          saving={saving}
+          note={note}
+          onSignIn={() => setAuthMode("signin")}
+          onSignUp={() => setAuthMode("signup")}
+          onSettings={() => setSettings(true)}
+          onLogout={signOutNow}
+        />
+      }
       signedIn={!!user}
+      getAccessToken={
+        user
+          ? async () => (await session.api.auth.getSession()).data.session?.access_token || null
+          : undefined
+      }
+      profileHint={user ? profile : null}
       error={error}
     />
-  );
-}
-
-function Login({ api, user, saving }) {
-  const [mode, change] = useState("Sign in"),
-    [elsewhere, setElsewhere] = useState(false),
-    [message, say] = useState(""),
-    [busy, wait] = useState(false);
-  useEffect(() => {
-    const check = () => setElsewhere(!officialSite());
-    Promise.resolve().then(check);
-  }, []);
-  if (user)
-    return (
-      <button
-        className="link"
-        disabled={saving}
-        onClick={() => signOut(api.auth)}
-      >
-        {saving ? "Saving…" : "Sign out"}
-      </button>
-    );
-  async function run(action) {
-    wait(true);
-    say("");
-    try {
-      await action();
-    } catch {
-      say(
-        "Could not continue. Check your email, password and connection, then try again.",
-      );
-    } finally {
-      wait(false);
-    }
-  }
-  return (
-    <>
-      {elsewhere && (
-        <small className="subtle originNote">
-          Sign-in is available at{" "}
-          <a className="link" href="https://nyayagpt.debapriyadas.com">
-            nyayagpt.debapriyadas.com
-          </a>
-        </small>
-      )}
-      <button
-        className="link"
-        onClick={() => document.getElementById("login").showModal()}
-      >
-        Sign in
-      </button>
-      <dialog id="login" className="login">
-        <button
-          className="link"
-          style={{ float: "right" }}
-          onClick={(e) => e.currentTarget.closest("dialog").close()}
-        >
-          Close
-        </button>
-        <h2>{mode}</h2>
-        {!api ? (
-          <p>
-            Accounts haven’t been configured yet. You can continue as a guest in
-            this tab.
-          </p>
-        ) : (
-          <>
-            <p>
-              Signed-in chats and notes are stored in your account. Guest chats
-              stay in this tab.
-            </p>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const { email, password } = e.currentTarget.elements;
-                run(async () => {
-                  if (mode === "Reset password") {
-                    await checked(
-                      api.auth.resetPasswordForEmail(email.value.trim(), {
-                        redirectTo: redirect(),
-                      }),
-                    );
-                    say(
-                      "Check your inbox for a reset link if you have an account.",
-                    );
-                    return;
-                  }
-                  const credentials = {
-                    email: email.value.trim(),
-                    password: password.value,
-                  };
-                  if (mode === "Sign in")
-                    await checked(api.auth.signInWithPassword(credentials));
-                  else {
-                    const data = await checked(
-                      api.auth.signUp({
-                        ...credentials,
-                        options: { emailRedirectTo: redirect() },
-                      }),
-                    );
-                    if (!data.session)
-                      say(
-                        "Check your email to confirm your account, then sign in.",
-                      );
-                  }
-                });
-              }}
-            >
-              <label>
-                Email
-                <input
-                  name="email"
-                  type="email"
-                  required
-                  autoComplete="email"
-                />
-              </label>
-              {mode !== "Reset password" && (
-                <label>
-                  Password
-                  <input
-                    name="password"
-                    type="password"
-                    required
-                    minLength={mode === "Create account" ? 8 : 1}
-                    autoComplete={
-                      mode === "Sign in" ? "current-password" : "new-password"
-                    }
-                  />
-                </label>
-              )}
-              <button disabled={busy} className="action">
-                {mode}
-              </button>
-              {googleEnabled() && (
-                <button
-                  disabled={busy}
-                  className="outline"
-                  type="button"
-                  onClick={() =>
-                    run(() =>
-                      checked(
-                        api.auth.signInWithOAuth({
-                          provider: "google",
-                          options: { redirectTo: redirect() },
-                        }),
-                      ),
-                    )
-                  }
-                >
-                  Continue with Google
-                </button>
-              )}
-              {["Sign in", "Create account", "Reset password"]
-                .filter((m) => m !== mode)
-                .map((m) => (
-                  <button
-                    key={m}
-                    disabled={busy}
-                    className="link"
-                    type="button"
-                    onClick={() => {
-                      change(m);
-                      say("");
-                    }}
-                  >
-                    {m}
-                  </button>
-                ))}
-              <span role="alert">{message}</span>
-            </form>
-          </>
-        )}
-      </dialog>
+    {!user && welcome && !authMode && (
+      <Welcome
+        onSignUp={() => {
+          dismissWelcome();
+          setAuthMode("signup");
+        }}
+        onSignIn={() => {
+          dismissWelcome();
+          setAuthMode("signin");
+        }}
+        onGuest={dismissWelcome}
+      />
+    )}
+    {!user && authMode && (
+      <AuthDialog
+        api={session.api}
+        mode={authMode}
+        setMode={setAuthMode}
+        google={google}
+        onClose={() => setAuthMode(null)}
+      />
+    )}
+    {user && profile && !profile.onboarding_completed_at && !session.failed && (
+      <Onboarding profile={profile} user={user} onSave={saveProfile} />
+    )}
+    {user && settings && (
+      <Settings
+        profile={profile}
+        user={user}
+        onSave={saveProfile}
+        onLogout={signOutNow}
+        onClose={() => setSettings(false)}
+      />
+    )}
     </>
   );
 }

@@ -859,3 +859,43 @@ button:disabled {
   .c .view:has(.chatting) > header .originNote {display:none}
   .c .view:has(.chatting) > header {flex-wrap:nowrap;gap:10px}
 }
+
+/* Account controls, welcome, onboarding and settings */
+.accountControls {display:inline-flex;align-items:center;gap:10px;margin-left:auto}
+.c header {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.c header .accountControls button {font-weight:600}
+.signupBtn {padding:6px 14px;border-radius:999px}
+.profileMenu {position:relative}
+.c header .avatarBtn {padding:0;border:0;background:none;border-radius:50%;line-height:0}
+.avatarBtn:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+.profileAvatar {width:34px;height:34px;border-radius:50%;overflow:hidden;display:inline-grid;place-items:center;background:#4b3fb5;color:#fff;font-size:13px;font-weight:700;letter-spacing:.02em}
+.profileAvatar img {width:100%;height:100%;object-fit:cover}
+.menu {position:absolute;right:0;top:calc(100% + 8px);min-width:220px;background:#fff;border:1px solid #e3e1ee;border-radius:14px;box-shadow:0 12px 30px #18172c22;padding:6px;z-index:40;display:grid}
+.menuHead {display:grid;padding:8px 10px;border-bottom:1px solid #eeedf5;margin-bottom:4px;gap:2px}
+.menuHead small {color:#5d5a72;overflow:hidden;text-overflow:ellipsis}
+.c .menu button {text-align:left;padding:9px 10px;border-radius:9px;background:none;border:0;font-weight:500}
+.c .menu button:hover {background:#f3f2fa}
+.dialogClose {float:right}
+.authDialog h2 {margin-top:6px}
+.authDialog label span {display:flex;gap:8px;align-items:baseline}
+.authDialog select {display:block;width:100%;padding:10px;border:1px solid #cecbdc;border-radius:9px;font-size:16px;background:#fff}
+.welcomeActions {display:grid;gap:10px;margin-top:16px}
+.welcomeActions .link {justify-self:center}
+.authLinks {display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px}
+.authError:empty {display:none}
+.authError {color:#a1263b;font-size:14px;margin:0}
+.optionalTag {font-size:11px;font-weight:600;color:#4b3fb5;background:#eeecfa;border-radius:999px;padding:1px 8px}
+.optionalNote {font-size:13px;color:#4a4760;background:#f6f5fb;border-radius:10px;padding:10px 12px;margin:4px 0}
+.onboardWho {display:flex;align-items:center;gap:10px;margin:8px 0 4px;font-size:14px}
+.settings hr {border:0;border-top:1px solid #eeedf5;margin:14px 0}
+@media (max-width:720px) {
+  .profileAvatar {width:30px;height:30px;font-size:12px}
+  .accountControls {gap:6px}
+  .signupBtn {padding:5px 10px}
+}
+.accountControls button {white-space:nowrap}
+.authDialog h2 {padding-right:64px}
+@media (max-width:720px) {
+  .c header .originNote {display:none}
+  .c header {gap:8px}
+}

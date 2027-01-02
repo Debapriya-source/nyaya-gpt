@@ -2,6 +2,18 @@ import Directory from "./Directory";
 import { useState } from "react";
 import { catalogue, check } from "../lib/schemes.mjs";
 const yes = ["Unsure", "Yes", "No"];
+// Optional profile details (date of birth, gender) prefill the form; the user can change them.
+function hintAge(hint) {
+  if (!hint?.date_of_birth) return undefined;
+  const dob = new Date(hint.date_of_birth + "T00:00:00");
+  if (Number.isNaN(dob.getTime())) return undefined;
+  const now = new Date();
+  let age = now.getFullYear() - dob.getFullYear();
+  if (now.getMonth() < dob.getMonth() || (now.getMonth() === dob.getMonth() && now.getDate() < dob.getDate())) age--;
+  return age >= 18 && age <= 120 ? age : undefined;
+}
+const hintGender = (hint) =>
+  ({ woman: "Woman", man: "Man", another_gender: "Another gender", prefer_not_to_say: "Prefer not to say" })[hint?.gender];
 const questions = [
   ["gender", "Gender", ["Prefer not to say", "Woman", "Man", "Another gender"]],
   ["account", "Bank or post office account?", yes],
@@ -16,7 +28,7 @@ function Source({ item }) {
     </a>
   );
 }
-export default function Schemes() {
+export default function Schemes({ hint } = {}) {
   const [profile, set] = useState(null),
     [mode, view] = useState("form"),
     [chosen, pick] = useState([]),
@@ -61,13 +73,13 @@ export default function Schemes() {
                 max="120"
                 required
                 name="age"
-                defaultValue={profile?.age}
+                defaultValue={profile?.age ?? hintAge(hint)}
               />
             </label>
             {questions.map(([k, text, opts]) => (
               <label key={k}>
                 {text}
-                <select name={k} defaultValue={profile?.[k]}>
+                <select name={k} defaultValue={profile?.[k] ?? (k === "gender" ? hintGender(hint) : undefined)}>
                   {opts.map((o) => (
                     <option key={o}>{o}</option>
                   ))}

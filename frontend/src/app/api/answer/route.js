@@ -3,6 +3,15 @@ import { getRecord, citeLabel, ACTS } from "../../../lib/corpus.mjs";
 import { searchLaws } from "../../../lib/lawsearch.mjs";
 import { llmConfig, streamChat } from "../../../lib/llm.mjs";
 import { stripDisclaimer } from "../../../lib/chat.mjs";
+import {
+  normalizeHistory,
+  retrievalQuery,
+  historyMessages,
+} from "../../../lib/memory.mjs";
+import {
+  verifySupabaseUser,
+  userTokenFrom,
+} from "../../../lib/supabase-server.mjs";
 
 export { stripDisclaimer };
 
@@ -176,11 +185,16 @@ export async function POST(request) {
   )
     return ndjson([{ type: "fallback" }], 503);
   // Guests do not have the pilot code. A missing header is allowed; a wrong one is not.
+  // A signed-in user's Supabase token may also arrive in Authorization.
   const authorization = request.headers.get("authorization");
-  if (authorization && authorization !== "Bearer " + NYAYA_ACCESS_CODE)
+  const bearer = authorization?.startsWith("Bearer ") ? authorization.slice(7) : null;
+  const codeGiven = Boolean(authorization) && authorization === "Bearer " + NYAYA_ACCESS_CODE;
+  const bearerIsUserToken = Boolean(bearer) && !codeGiven && bearer.split(".").length === 3;
+  if (authorization && !codeGiven && !bearerIsUserToken)
     return ndjson([{ type: "fallback" }], 403);
-  if (!authorization && !guestOriginAllowed(request.headers))
+  if (!codeGiven && !guestOriginAllowed(request.headers))
     return ndjson([{ type: "fallback", reason: "origin" }], 403);
+  const userToken = userTokenFrom(request.headers) || (bearerIsUserToken ? bearer : null);
   if (!request.headers.get("content-type")?.includes("application/json"))
     return ndjson([{ type: "fallback" }], 400);
   const ip =
@@ -209,11 +223,29 @@ export async function POST(request) {
     return ndjson([{ type: "fallback" }], 400);
   }
 
+  // Conversational memory only for verified signed-in users; guests' history is ignored.
+  let memory = [];
+  if (userToken && Array.isArray(history) && history.length) {
+    const turns = normalizeHistory(history);
+    if (turns.length && (await verifySupabaseUser(userToken))) memory = turns;
+  }
+
   // Keep the existing safety and jurisdiction checks in front of generation.
   const legacy = retrieve(question);
   if (["danger", "fraud", "schemes"].includes(legacy.key))
     return ndjson([{ type: "refuse", reason: legacy.key }]);
-  const found = searchLaws(question, 4);
+  let found = searchLaws(question, 4);
+  if (memory.length && found.mode !== "answer" && found.reason !== "schemes") {
+    // A follow-up such as "what about a second offence?" may only make sense with earlier turns.
+    const again = searchLaws(retrievalQuery(question, memory, { force: true }), 4);
+    if (again.mode === "answer") found = again;
+  } else if (memory.length && found.mode === "answer" && !found.exact) {
+    const query = retrievalQuery(question, memory);
+    if (query !== question) {
+      const again = searchLaws(query, 4);
+      if (again.mode === "answer" && again.ids.length) found = again;
+    }
+  }
   if (found.mode !== "answer")
     return ndjson([{ type: "refuse", reason: found.reason }]);
   const ids = found.ids.filter((id) => getRecord(id));
@@ -235,17 +267,21 @@ export async function POST(request) {
       );
     })
     .join("\n\n");
-  const earlier = (Array.isArray(history) ? history : [])
-    .filter((h) => typeof h === "string" && h.trim())
-    .slice(-3)
-    .map((h) => "- " + redact(h.slice(0, 300)))
-    .join("\n");
   const messages = [
-    { role: "system", content: SYSTEM + "\n\nTexts:\n" + sources },
+    {
+      role: "system",
+      content:
+        SYSTEM +
+        (memory.length
+          ? " Earlier turns of this conversation are included for context; use them to understand follow-up questions."
+          : "") +
+        "\n\nTexts:\n" +
+        sources,
+    },
+    ...historyMessages(memory, redact),
     {
       role: "user",
       content:
-        (earlier ? "Earlier questions in this chat:\n" + earlier + "\n\n" : "") +
         (found.note ? "Note: " + found.note + "\n" : "") +
         "Question: " +
         redact(question.trim()),

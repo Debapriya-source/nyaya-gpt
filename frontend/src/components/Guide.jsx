@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef } from "react";
 import { appendTurn, greeting, stripDisclaimer } from "../lib/chat.mjs";
 import Schemes from "./Schemes";
+import { historyFromTurns } from "../lib/memory.mjs";
 import {
   retrieve,
   heading,
@@ -400,6 +401,8 @@ export default function Guide({
   account,
   idle,
   signedIn,
+  getAccessToken,
+  profileHint,
   error,
 }) {
   const [page, setPage] = useState(0),
@@ -576,17 +579,27 @@ export default function Guide({
         });
       setPending(live);
       try {
-        const history = (thread?.turns || [])
-          .map((t) => t.question)
-          .filter((t) => !greeting(t))
-          .slice(-3);
+        // Conversational memory: only signed-in users send earlier turns, with their session token.
+        let history = [];
+        let userToken = null;
+        if (signedIn && getAccessToken) {
+          history = historyFromTurns(
+            (thread?.turns || []).filter((t) => !greeting(t.question)),
+          );
+          if (history.length) {
+            try {
+              userToken = await getAccessToken();
+            } catch {}
+          }
+        }
         const res = await fetch("/api/answer", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             ...(code.trim() ? { Authorization: "Bearer " + code.trim() } : {}),
+            ...(userToken ? { "X-Supabase-Authorization": "Bearer " + userToken } : {}),
           },
-          body: JSON.stringify({ question: q, history }),
+          body: JSON.stringify(history.length ? { question: q, history } : { question: q }),
           signal: AbortSignal.timeout(28000),
         });
         if (ticket !== seq.current) return;
@@ -801,7 +814,7 @@ export default function Guide({
         </header>
         {error && <p role="alert">{error}</p>}
         <div className="wide" hidden={page !== 1}>
-          <Schemes key={reset} />
+          <Schemes key={reset + (profileHint?.updated_at || "")} hint={profileHint} />
         </div>
         {page === 2 && (
           <div className="wide">
