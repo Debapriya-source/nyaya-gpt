@@ -134,7 +134,7 @@ const FTS_STOP = new Set(
 
 // Everyday legal concepts -> Postgres tsquery clauses that match formal bare-act wording
 const CONCEPT_EXPANSIONS = [
-  [/\b(?:trademarks?|trade\s+marks?|brand\s+name|startup\s+name|business\s+name|logo\s+copied|passing\s+off)\b/i, "(trade <-> mark & (infringement | registered | passing | deceptive))"],
+  [/\b(?:trademarks?|trade\s+marks?|brand\s+name|startup\s+name|business\s+name|logo\s+copied|passing\s+off)\b/i, "(trade <-> mark & (infringement | passing <-> off | rectify | relief))"],
   [/\b(?:domain\s*name|domain|cybersquatting|website\s+name)\b/i, "((trade <-> mark & (infringement | domain | registered)) | (computer <-> resource & (unauthorized | damage)))"],
   [/\b(?:cheque|check)\b.*\b(?:bounc\w*|dishonour\w*|insufficien\w*|return\w*)\b|\b(?:bounc\w*|dishonour\w*)\b.*\b(?:cheque|check)\b/i, "(cheque & (dishonour | insufficiency))"],
   [/\b(?:consumer|defective\s+product|deficiency\s+in\s+service|unfair\s+trade|warranty\s+refused|ecommerce\s+refund|consumer\s+complaint)\b/i, "(consumer & (complaint | defect | deficiency | unfair))"],
@@ -320,9 +320,17 @@ export function mergeLawResults({
     return { records: merged, weak: false };
   }
 
+  // Prefer substantive sections over giant "Definitions" sections unless user asks for definitions
+  const orderedRemote = [...remoteRecords].sort((a, b) => {
+    const aDef = /^definitions?\b/i.test(a.title || "") ? 1 : 0;
+    const bDef = /^definitions?\b/i.test(b.title || "") ? 1 : 0;
+    if (aDef !== bDef) return aDef - bDef;
+    return (b.rank || 0) - (a.rank || 0);
+  });
+
   // Case 4: Remote Central Acts have a clear match (e.g. Trade Marks, NI Act, Consumer, IT Act)
-  if (remoteTopRank >= 0.12 && remoteRecords.length) {
-    for (const r of remoteRecords.slice(0, 4)) push(r);
+  if (remoteTopRank >= 0.12 && orderedRemote.length) {
+    for (const r of orderedRemote.slice(0, 4)) push(r);
     if (localTopScore >= 15) {
       for (const r of localRecords.slice(0, 1)) push(r);
     }
