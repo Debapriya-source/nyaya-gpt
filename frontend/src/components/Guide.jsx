@@ -1026,21 +1026,44 @@ export default function Guide({
               </div>
             )}
             <details className="small">
-              <summary>Coverage and privacy</summary>
+              <summary>Coverage, scope and privacy</summary>
               <p>
-                For adults in India. This pilot covers Articles 14, 19 and 21,
-                the definition in BNS §303, search across 358 BNS section
-                headings and indexed terms, emergency and cyber fraud contacts,
-                and central and state government schemes from myScheme. It offers topic summaries. Signed-in
-                chats and notes are stored in Supabase until you delete them.
-                Guest chats stay in this tab until cleared, closed or idle for
-                30 minutes.
+                <strong>Indian laws covered:</strong> Bharatiya Nyaya Sanhita
+                (BNS, 2023 — 358 sections), Bharatiya Nagarik Suraksha Sanhita
+                (BNSS, 2023 — 531 sections), and Bharatiya Sakshya Adhiniyam
+                (BSA, 2023 — 170 sections) from the NCRB Sankalan Portal (in
+                force 1 July 2024), plus 500 articles of the Constitution of
+                India (Legislative Department edition, as on 11 November 2025).
+              </p>
+              <p>
+                <strong>Government schemes:</strong> 5,185 central and state
+                schemes (758 central and 4,427 state across 36 states and union
+                territories) indexed from myScheme.gov.in (last refreshed 2
+                January 2027, updated weekly), plus emergency and legal aid
+                contacts.
+              </p>
+              <p>
+                <strong>Memory and privacy:</strong> Signed-in users get
+                conversational memory within each chat, with chats and notes
+                stored in Supabase until you delete them. Optional profile
+                details are used only to suggest schemes. Guest chats stay in
+                this tab until cleared, closed or idle for 30 minutes.
+              </p>
+              <p>
+                <strong>Not covered yet:</strong> Case law and court judgments,
+                state-specific statutes beyond BNS/BNSS/BSA, and cross-session
+                memory.
+              </p>
+              <p>
+                <strong>General information only, not legal advice.</strong>{" "}
+                Verify legal questions with a qualified advocate or NALSA
+                (15100), and confirm scheme eligibility on the official portal.
               </p>
               {(cloud || answers) && (
                 <label>
                   Optional private pilot · Enter your access code to{" "}
                   {answers
-                    ? "let Groq write answers from the retrieved BNS text"
+                    ? "let Groq write answers from the retrieved Indian law text"
                     : "send unmatched questions to Groq for topic selection"}
                   {answers && cloud
                     ? ", and to send unmatched questions to Groq for topic selection"
