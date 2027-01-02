@@ -307,7 +307,7 @@ export async function POST(request) {
   return new Response(stream, {
     headers: {
       "Content-Type": "application/x-ndjson; charset=utf-8",
-      "Cache-Control": "no-store",
+      "Cache-Control": "no-store, no-cache, no-transform",
       "X-Accel-Buffering": "no",
     },
   });

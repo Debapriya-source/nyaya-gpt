@@ -260,6 +260,7 @@ function Thinking({ text, live, ms }) {
   // The reader can still expand or collapse it by clicking.
   const [open, setOpen] = useState(Boolean(live));
   const wasLive = useRef(Boolean(live));
+  const beforeToggle = useRef(null);
   useEffect(() => {
     if (wasLive.current && !live) setOpen(false);
     wasLive.current = Boolean(live);
@@ -269,9 +270,28 @@ function Thinking({ text, live, ms }) {
     <details
       className="thinking"
       open={open}
-      onToggle={(e) => setOpen(e.currentTarget.open)}
+      onToggle={(e) => {
+        const details = e.currentTarget;
+        setOpen(details.open);
+        const wasAtBottom = beforeToggle.current;
+        beforeToggle.current = null;
+        const box = details.closest(".chatScroll");
+        if (box && details.open && wasAtBottom) {
+          box.scrollTop = box.scrollHeight;
+        }
+      }}
     >
-      <summary>
+      <summary
+        onClick={(e) => {
+          // Remember the position before the panel grows; the toggle event fires later.
+          const details = e.currentTarget.parentElement;
+          const box = details.closest(".chatScroll");
+          beforeToggle.current =
+            box && !details.open
+              ? box.scrollHeight - box.scrollTop - box.clientHeight < 80
+              : null;
+        }}
+      >
         {live
           ? "Thinking…"
           : "Thought for " + Math.max(1, Math.round((ms || 0) / 1000)) + "s"}
@@ -509,6 +529,12 @@ export default function Guide({
       // progressively (fast, a few frames) so the reply visibly types.
       let frame = 0;
       let waiters = [];
+      // Groq often finishes reasoning within a few milliseconds. Keep the
+      // thinking panel visible long enough to read before revealing the answer.
+      let holding = false;
+      let holdPromise = null;
+      let active = true;
+      let showFinalAtOnce = false;
       const animate =
         typeof requestAnimationFrame === "function" &&
         !(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -536,6 +562,7 @@ export default function Guide({
         }
       };
       const kick = () => {
+        if (holding) return;
         if (!animate) {
           live.shown = live.answer;
           publish();
@@ -584,7 +611,24 @@ export default function Guide({
           let failed = !res.ok;
           const handle = (event) => {
             if (event.type === "meta") live.citations = event.citations || [];
-            else if (event.type === "reasoning") live.reasoning += event.text || "";
+            else if (event.type === "reasoning") {
+              live.reasoning += event.text || "";
+              if (live.reasoning && !holdPromise && !live.answer) {
+                holding = true;
+                holdPromise = new Promise((resolve) => {
+                  setTimeout(() => {
+                    holding = false;
+                    if (active && ticket === seq.current && live.answer) {
+                      if (showFinalAtOnce) {
+                        live.shown = live.answer;
+                        publish();
+                      } else kick();
+                    }
+                    resolve();
+                  }, 700);
+                });
+              }
+            }
             else if (event.type === "token") {
               live.answer += event.text || "";
               kick();
@@ -609,7 +653,10 @@ export default function Guide({
             // Keep what was streamed if it matches; otherwise show the final text.
             if (stripDisclaimer(live.answer).trim() !== clean.trim()) {
               live.answer = clean;
-              live.shown = clean;
+              if (holding) {
+                live.shown = "";
+                showFinalAtOnce = true;
+              } else live.shown = clean;
             } else live.answer = stripDisclaimer(live.answer);
             live.reasoningMs = finished.reasoningMs || Date.now() - live.started;
             generated = {
@@ -630,7 +677,9 @@ export default function Guide({
         warn("AI answer unavailable. Showing local guidance only.");
       }
       // Let the progressive reveal finish so the end of the reply is not skipped.
+      if (generated && holdPromise) await holdPromise;
       if (generated && live.reveal) await live.reveal();
+      active = false;
       if (ticket !== seq.current) return;
       setPending(null);
       wait(false);

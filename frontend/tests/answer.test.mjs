@@ -311,3 +311,42 @@ test("drops the model's trailing disclaimer from the stream and the final answer
     globalThis.fetch = original;
   }
 });
+
+test("delivers reasoning before the provider sends answer tokens, with unbuffered headers", async () => {
+  const original = globalThis.fetch;
+  const encoder = new TextEncoder();
+  let upstream;
+  globalThis.fetch = async () =>
+    new Response(
+      new ReadableStream({
+        start(c) {
+          upstream = c;
+          c.enqueue(encoder.encode("data: " + JSON.stringify(delta({ reasoning: "Look at theft." })) + "\n\n"));
+        },
+      }),
+      { status: 200, headers: { "content-type": "text/event-stream" } },
+    );
+  try {
+    const res = await POST(post({ question: "What is theft?" }));
+    assert.match(res.headers.get("content-type"), /^application\/x-ndjson/);
+    assert.match(res.headers.get("cache-control"), /no-cache/);
+    assert.match(res.headers.get("cache-control"), /no-transform/);
+    assert.equal(res.headers.get("x-accel-buffering"), "no");
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    const next = async () => JSON.parse(decoder.decode((await reader.read()).value).trim());
+    assert.equal((await next()).type, "meta");
+    assert.deepEqual(await next(), { type: "reasoning", text: "Look at theft." });
+    upstream.enqueue(
+      encoder.encode(
+        "data: " + JSON.stringify(delta({ content: "Theft is covered by BNS s.303." })) + "\n\ndata: [DONE]\n\n",
+      ),
+    );
+    upstream.close();
+    assert.equal((await next()).type, "token");
+    assert.equal((await next()).type, "done");
+    assert.equal((await reader.read()).done, true);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
