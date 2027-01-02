@@ -38,6 +38,24 @@ export async function jsonChat({ system, data, signal, config = llmConfig(), max
       { role: "user", content: JSON.stringify(redactDeep(data)) },
     ],
   };
+  if (config.groq && /gpt-oss/.test(config.model)) {
+    body.response_format = {
+      type: "json_schema",
+      json_schema: {
+        name: "matter_preparation",
+        strict: true,
+        schema: {
+          type: "object",
+          properties: {
+            steps: { type: "array", items: { type: "string" } },
+            summary: { type: "array", items: { type: "string" } },
+          },
+          required: ["steps", "summary"],
+          additionalProperties: false,
+        },
+      },
+    };
+  }
   // GPT-OSS does not support reasoning_format; the final answer is read from content only.
   if (config.groq && /gpt-oss/.test(config.model)) body.reasoning_effort = "low";
   const headers = { "Content-Type": "application/json" };

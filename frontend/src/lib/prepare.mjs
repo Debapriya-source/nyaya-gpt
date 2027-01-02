@@ -36,7 +36,18 @@ function shorten(s, max) {
 }
 
 // Validates model output; returns null when it cannot be used.
+function asLines(value) {
+  if (typeof value === "string") return value.split(/\n+/).filter((s) => s.trim());
+  if (Array.isArray(value))
+    return value.map((v) =>
+      v && typeof v === "object" ? (v.text ?? v.step ?? v.description ?? "") : v,
+    );
+  return value;
+}
+
 export function validatePreparation(data) {
+  if (data && typeof data === "object")
+    data = { ...data, steps: asLines(data.steps ?? data.checklist), summary: asLines(data.summary) };
   if (!data || !Array.isArray(data.steps) || !Array.isArray(data.summary)) return null;
   const steps = [], summary = [];
   for (const raw of data.steps) {

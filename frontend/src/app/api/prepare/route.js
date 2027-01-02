@@ -54,7 +54,7 @@ const SYSTEM =
   "You help people in India organise a legal matter from their own conversation. Return only a JSON object: " +
   '{"steps":["..."],"summary":["..."]}. ' +
   "steps: 3 to 6 short, distinct, practical preparation reminders specific to this matter, each under 140 characters. " +
-  "summary: 2 to 5 short bullet lines, each under 200 characters, covering the key facts the user stated and the open questions. " +
+  "summary: an array of 2 to 5 separate strings, each under 200 characters. The first strings describe facts the user stated; the last string starts with \"Open question:\" and names something the user has not clarified. The summary must not list recommendations. " +
   "Write everything in plain English without numbering or markdown. " +
   "Steps are personal reminders, not filing requirements. Keep suggestions generic and safe. Do not state legal conclusions, " +
   "claim that an offence or violation occurred, invent legal sections, deadlines, penalties or remedies, or invent facts. " +
@@ -148,11 +148,32 @@ export async function POST(request) {
 
   try {
     const signal = AbortSignal.any
-      ? AbortSignal.any([request.signal, AbortSignal.timeout(20000)])
-      : AbortSignal.timeout(20000);
-    const result = validatePreparation(
-      await jsonChat({ system: SYSTEM, data, signal, config, maxTokens: 1200 }),
-    );
+      ? AbortSignal.any([request.signal, AbortSignal.timeout(24000)])
+      : AbortSignal.timeout(24000);
+    const started = Date.now();
+    let result = null;
+    let lastError = null;
+    for (let attempt = 0; attempt < 2 && !result; attempt++) {
+      if (attempt && Date.now() - started > 10000) break;
+      try {
+        const output = await jsonChat({
+          system: SYSTEM + (attempt ? " Your previous response was unusable. Include at least 3 distinct steps and at least 2 separate summary strings." : ""),
+          data, signal, config, maxTokens: 1200,
+        });
+        result = validatePreparation(output);
+        lastError = null;
+        if (!result)
+          console.warn("Preparation output shape:", JSON.stringify({
+            keys: output && typeof output === "object" ? Object.keys(output).filter((k) => ["steps", "summary", "checklist"].includes(k)) : [],
+            steps: Array.isArray(output?.steps) ? output.steps.length : typeof output?.steps,
+            summary: Array.isArray(output?.summary) ? output.summary.length : typeof output?.summary,
+          }));
+      } catch (error) {
+        lastError = error;
+        if (signal.aborted || /^Provider responded (401|403|429)$/.test(error?.message || "")) break;
+      }
+    }
+    if (!result && lastError) throw lastError;
     if (!result) {
       console.warn("Preparation returned unusable model output");
       return fallback();

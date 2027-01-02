@@ -474,7 +474,7 @@ export default function Guide({
         },
         body: JSON.stringify(payload),
         signal: AbortSignal.any
-          ? AbortSignal.any([controller.signal, AbortSignal.timeout(25000)])
+          ? AbortSignal.any([controller.signal, AbortSignal.timeout(28000)])
           : controller.signal,
       });
       if (res.ok) {
